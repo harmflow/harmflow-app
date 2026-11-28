@@ -1517,6 +1517,8 @@ components:
         - script_started
         - script_exit_code
         - script_signaled
+        - script_automation_denied
+        - script_automation_denied_login_agent
         - script_start_failed
         - script_write_failed
         - process_ended

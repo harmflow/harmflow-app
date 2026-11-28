@@ -5,9 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/harmflow/harmflow-app/daemon/internal/adapters/eventlog"
@@ -273,10 +275,19 @@ func (r *run) runScript(ctx context.Context, deadline time.Time) (domain.Executi
 				Payload: map[string]any{"stream": stream}})
 		}
 	}
+	// procutil calls the last of these before Wait returns, so the flag is settled when the outcome reads it.
+	var denied atomic.Bool
+	stdout, stderr := output("stdout"), output("stderr")
+	onStderr := func(line []byte) {
+		if automationDenied(line) {
+			denied.Store(true)
+		}
+		stderr(line)
+	}
 	// The output is held until script.started is logged, so the log has the program start before anything it wrote,
 	// however soon it writes; the start waits for the process identity, which is saved first for crash recovery.
 	proc, err := procutil.StartHeld(ports.Invocation{Path: program, Args: argv[1:], Env: env, Dir: wd,
-		ExecutionID: r.x.ID}, raw, output("stdout"), output("stderr"))
+		ExecutionID: r.x.ID}, raw, stdout, onStderr)
 	if err != nil {
 		if raw != nil {
 			r.closeRaw(raw)
@@ -325,6 +336,8 @@ func (r *run) runScript(ctx context.Context, deadline time.Time) (domain.Executi
 		outcome = domain.AttemptTimedOut
 	case signal == "" && exit == 0:
 		status, outcome = domain.StatusCompleted, domain.AttemptSucceeded
+	case signal == "" && denied.Load():
+		status, reason = domain.StatusFailed, a.automationDeniedText(exit)
 	default:
 		status, reason = domain.StatusFailed, ended
 	}
@@ -339,6 +352,32 @@ func (r *run) runScript(ctx context.Context, deadline time.Time) (domain.Executi
 	}
 	r.event(domain.Event{Type: domain.EventScriptExited, Severity: sev, Payload: payload}.Says(ended))
 	return status, reason
+}
+
+// automationDenied is whether a line of a program's standard error carries the Apple Events error -1743, which macOS
+// returns when it refuses the program the Automation permission to control another app, as osascript's "Not authorized
+// to send Apple events to Mail. (-1743)". A number that only contains it, such as -17430, does not count.
+func automationDenied(line []byte) bool {
+	return automationDeniedCode.Match(line)
+}
+
+var automationDeniedCode = regexp.MustCompile(`(^|[^0-9])-1743([^0-9]|$)`)
+
+// automationDeniedText is the failure reason of a program that exited with code after macOS denied it the Automation
+// permission: where to grant it, and, under the login agent, that the desktop app starting the daemon lets macOS ask.
+// macOS refuses a daemon launchd started without asking, since it takes the daemon itself as the client.
+func (a *App) automationDeniedText(code int) domain.Text {
+	if a.d.StartedByLoginAgent {
+		return domain.T("script_automation_denied_login_agent",
+			"the program exited with code {{code}}: macOS denied it the Automation permission to control another app, "+
+				"and does not ask while the daemon's autostart starts it; turn autostart off so the desktop app starts the "+
+				"daemon and macOS can ask, or grant it in System Settings › Privacy & Security › Automation",
+			"code", strconv.Itoa(code))
+	}
+	return domain.T("script_automation_denied",
+		"the program exited with code {{code}}: macOS denied it the Automation permission to control another app; "+
+			"grant it in System Settings › Privacy & Security › Automation",
+		"code", strconv.Itoa(code))
 }
 
 // endScript closes the execution's only attempt and records the exit status; the process is gone, so its identity is

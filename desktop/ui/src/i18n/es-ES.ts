@@ -584,6 +584,8 @@ export const esES: Resources = {
     script_started: "{{program}} iniciado",
     script_exit_code: "el programa terminó con el código {{code}}",
     script_signaled: "el programa fue terminado por {{signal}}",
+    script_automation_denied: "el programa terminó con el código {{code}}: macOS le denegó el permiso de Automatización para controlar otra app; concédelo en Ajustes del Sistema › Privacidad y seguridad › Automatización",
+    script_automation_denied_login_agent: "el programa terminó con el código {{code}}: macOS le denegó el permiso de Automatización para controlar otra app y no pregunta mientras el inicio automático del daemon lo inicia; desactiva el inicio automático para que la aplicación de escritorio inicie el daemon y macOS pueda preguntar, o concédelo en Ajustes del Sistema › Privacidad y seguridad › Automatización",
     script_start_failed: "iniciando {{program}}: {{detail}}",
     task_path_refused: "se rechaza {{field}} de esta tarea: {{detail}}",
     script_write_failed: "escribiendo el script inline: {{detail}}",

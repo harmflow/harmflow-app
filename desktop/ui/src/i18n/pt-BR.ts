@@ -582,6 +582,8 @@ export const ptBR: Resources = {
     script_started: "{{program}} iniciado",
     script_exit_code: "o programa terminou com o código {{code}}",
     script_signaled: "o programa foi encerrado por {{signal}}",
+    script_automation_denied: "o programa terminou com o código {{code}}: o macOS negou a ele a permissão de Automação para controlar outro app; conceda-a em Ajustes do Sistema › Privacidade e Segurança › Automação",
+    script_automation_denied_login_agent: "o programa terminou com o código {{code}}: o macOS negou a ele a permissão de Automação para controlar outro app e não pergunta enquanto o início automático do daemon o inicia; desative o início automático para que o aplicativo de desktop inicie o daemon e o macOS possa perguntar, ou conceda-a em Ajustes do Sistema › Privacidade e Segurança › Automação",
     script_start_failed: "iniciando {{program}}: {{detail}}",
     task_path_refused: "{{field}} desta tarefa foi recusado: {{detail}}",
     script_write_failed: "gravando o script inline: {{detail}}",

@@ -570,6 +570,8 @@ export const enUS = {
     script_started: "{{program}} started",
     script_exit_code: "the program exited with code {{code}}",
     script_signaled: "the program was ended by {{signal}}",
+    script_automation_denied: "the program exited with code {{code}}: macOS denied it the Automation permission to control another app; grant it in System Settings › Privacy & Security › Automation",
+    script_automation_denied_login_agent: "the program exited with code {{code}}: macOS denied it the Automation permission to control another app, and does not ask while the daemon's autostart starts it; turn autostart off so the desktop app starts the daemon and macOS can ask, or grant it in System Settings › Privacy & Security › Automation",
     script_start_failed: "starting {{program}}: {{detail}}",
     task_path_refused: "{{field}} of this task is refused: {{detail}}",
     script_write_failed: "writing the inline script: {{detail}}",

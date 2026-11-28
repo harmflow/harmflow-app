@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"go.uber.org/goleak"
+
+	"github.com/harmflow/harmflow-app/daemon/internal/adapters/launchd"
 )
 
 // A lock another holder has means a daemon is running on the data directory: ErrAlreadyRunning, which command
@@ -111,6 +113,28 @@ func TestSignInTimeout(t *testing.T) {
 			}
 			if got := signInTimeout(log.New(io.Discard, "", 0)); got != c.want {
 				t.Errorf("signInTimeout() with %s=%q = %v, want %v", signInTimeoutVariable, c.value, got, c.want)
+			}
+		})
+	}
+}
+
+// harmflow-app#1132: only the login agent's exact label in $XPC_SERVICE_NAME means launchd started the daemon as its
+// login agent; a process inherits the variable from whatever started it, a terminal's own job included.
+func TestStartedByLoginAgent(t *testing.T) {
+	cases := []struct {
+		name    string
+		service string
+		want    bool
+	}{
+		{"the login agent's label", launchd.Label, true},
+		{"no launchd job", "", false},
+		{"another job's label", "application.com.apple.Terminal.1234", false},
+		{"a label that only begins with the agent's", launchd.Label + ".test", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := startedByLoginAgent(c.service); got != c.want {
+				t.Errorf("startedByLoginAgent(%q) = %v, want %v", c.service, got, c.want)
 			}
 		})
 	}
