@@ -50,6 +50,12 @@ func startedApp(t *testing.T) *app.App {
 // rate limits; nil reads none.
 func startedAppWith(t *testing.T, system ports.SystemInfo, github ports.GitHubRateLimitReader) *app.App {
 	t.Helper()
+	return startedAppOn(t, func(d *app.Deps) { d.System, d.GitHub = system, github })
+}
+
+// startedAppOn is startedApp with configure run on its Deps before the App is made.
+func startedAppOn(t *testing.T, configure func(*app.Deps)) *app.App {
+	t.Helper()
 	paths := app.NewPaths(t.TempDir(), t.TempDir(), t.TempDir())
 	tasks, err := fsstore.NewTasks(paths.Tasks)
 	if err != nil {
@@ -75,9 +81,11 @@ func startedAppWith(t *testing.T, system ports.SystemInfo, github ports.GitHubRa
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := app.New(app.Deps{Paths: paths, Version: "test", Location: time.UTC, Tasks: tasks, Templates: templates,
+	deps := app.Deps{Paths: paths, Version: "test", Location: time.UTC, Tasks: tasks, Templates: templates,
 		State: state, Executions: execs, Events: events, Validator: v, TickInterval: time.Hour,
-		Logger: log.New(io.Discard, "", 0), System: system, GitHub: github})
+		Logger: log.New(io.Discard, "", 0)}
+	configure(&deps)
+	a, err := app.New(deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -568,6 +576,62 @@ func TestSpendRouteAnswersTheMonthPerDay(t *testing.T) {
 	}
 	if total, _ := got["total"].(map[string]any); total["costUsd"] != 0.0 || total["tokens"] != 0.0 {
 		t.Errorf("GET /api/v1/spend total = %v, want zero in both units with no execution", got["total"])
+	}
+}
+
+// fakeSystemJobs stands in for the reader of the system's scheduler: one job the user's, one the operating system's.
+type fakeSystemJobs struct{}
+
+func (fakeSystemJobs) ReadJobs(context.Context) ports.SystemJobReading {
+	return ports.SystemJobReading{SourcesPresent: true, Jobs: []ports.SystemJob{
+		{Label: "com.example.mine", Path: "/u/com.example.mine.plist", Scope: ports.SystemJobScopeUser,
+			IntervalSeconds: 60},
+		{Label: "com.apple.shipped", Path: "/System/Library/LaunchDaemons/com.apple.shipped.plist",
+			Scope: ports.SystemJobScopeSystem, Protected: true, Calendars: []ports.CalendarInterval{{Hour: new(3)}}},
+	}, Unreadable: []ports.UnreadableJob{{Path: "/Library/LaunchDaemons", Kind: ports.UnreadableLocation,
+		Reason: ports.UnreadableNotPermitted}}}
+}
+
+// GET /api/v1/system-schedules answers a reading of the system schedules, the operating system's own hidden and
+// counted unless includeHidden=true. It is read-only: every other method on it is refused.
+func TestSystemSchedulesRouteIsReadOnly(t *testing.T) {
+	s := &Server{App: startedAppOn(t, func(d *app.Deps) { d.SystemJobs = fakeSystemJobs{} })}
+	s.SetToken(validToken)
+
+	got := get(t, s, "/api/v1/system-schedules")
+	for _, k := range []string{"readAt", "sourcesPresent", "entries", "hiddenCount", "unreadable"} {
+		if _, ok := got[k]; !ok {
+			t.Errorf("GET /api/v1/system-schedules = %v, want %s", got, k)
+		}
+	}
+	entries, _ := got["entries"].([]any)
+	if len(entries) != 1 || got["hiddenCount"] != 1.0 || got["sourcesPresent"] != true {
+		t.Errorf("GET /api/v1/system-schedules = %v, want the user's entry, one hidden, sources present", got)
+	}
+	entry, _ := entries[0].(map[string]any)
+	for _, k := range []string{"label", "source", "scope", "path", "program", "arguments", "environmentNames", "triggers",
+		"enabled"} {
+		if _, ok := entry[k]; !ok {
+			t.Errorf("GET /api/v1/system-schedules entries[0] = %v, want %s", entry, k)
+		}
+	}
+	if _, ok := entry["nextRunAt"]; ok {
+		t.Errorf("GET /api/v1/system-schedules entries[0] = %v, want no nextRunAt for a StartInterval", entry)
+	}
+	if all := get(t, s, "/api/v1/system-schedules?includeHidden=true"); all["hiddenCount"] != 0.0 ||
+		len(all["entries"].([]any)) != 2 {
+		t.Errorf("GET /api/v1/system-schedules?includeHidden=true = %v, want both entries and none hidden", all)
+	}
+
+	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+		r := httptest.NewRequest(method, "/api/v1/system-schedules", strings.NewReader("{}"))
+		r.Host = "127.0.0.1:7000"
+		r.Header.Set("Authorization", "Bearer "+validToken)
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s /api/v1/system-schedules = %d, want 405", method, w.Code)
+		}
 	}
 }
 

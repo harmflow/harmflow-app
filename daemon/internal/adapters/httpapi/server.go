@@ -194,6 +194,10 @@ func (s *Server) Handler() http.Handler {
 	h("GET /api/v1/stats", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.App.Stats()) })
 	h("GET /api/v1/spend", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.App.Spend()) })
 	h("GET /api/v1/system", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.App.System()) })
+	// Read-only, as the system schedules are to HarmFlow: no other method is served on it.
+	h("GET /api/v1/system-schedules", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.App.SystemSchedules(r.Context(), r.URL.Query().Get("includeHidden") == "true"))
+	})
 	h("GET /api/v1/harnesses", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.App.Harnesses()) })
 	h("POST /api/v1/harnesses/refresh", func(w http.ResponseWriter, r *http.Request) {
 		s.App.RedetectHarnesses()

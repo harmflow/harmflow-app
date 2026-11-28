@@ -134,6 +134,29 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SystemGauges" }
 
+  /system-schedules:
+    get:
+      tags: [daemon]
+      operationId: listSystemSchedules
+      summary: The jobs the operating system's own scheduler starts on a time trigger
+      description: >-
+        Read now, with the user's own rights, and never kept: on macOS, the launchd jobs with StartCalendarInterval or
+        StartInterval in ~/Library/LaunchAgents, /Library/LaunchAgents, /Library/LaunchDaemons,
+        /System/Library/LaunchAgents, and /System/Library/LaunchDaemons, the daemon's own user agent left out. The
+        resource is read-only, as the system schedules are to HarmFlow: no route creates, changes, deletes, enables,
+        disables, loads, unloads, or runs one, and none is a task.
+      parameters:
+        - name: includeHidden
+          in: query
+          description: List the jobs the operating system itself ships, under /System/Library, which are left out and counted otherwise.
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: The reading.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemSchedules" }
+
   /github/rate-limit:
     get:
       tags: [daemon]
@@ -1734,6 +1757,104 @@ components:
         diskUsedBytes: { type: integer }
         diskTotalBytes: { type: integer }
         harmflowDirBytes: { type: integer }
+
+    SystemSchedules:
+      description: >-
+        One reading of the system schedules: when it was made, whether the system has any of the places their
+        definitions live in, the jobs with a time trigger, how many it leaves out, and the places and definitions it
+        could not read, every other job still listed.
+      type: object
+      required: [readAt, sourcesPresent, entries, hiddenCount, unreadable]
+      properties:
+        readAt: { type: string, format: date-time }
+        sourcesPresent:
+          type: boolean
+          description: False when none of the places exists, as on a system without launchd; the list is then empty.
+        entries:
+          type: array
+          description: Sorted by label.
+          items: { $ref: "#/components/schemas/SystemSchedule" }
+        hiddenCount:
+          type: integer
+          description: The jobs under /System/Library left out of entries; 0 with includeHidden.
+        unreadable:
+          type: array
+          items: { $ref: "#/components/schemas/UnreadableSystemSchedule" }
+
+    SystemSchedule:
+      description: >-
+        One job of the system's scheduler with a time trigger. program and arguments are redacted as an execution's raw
+        output is, and of its environment only the variables' names are given. A value the system does not record, or
+        that cannot be computed, is left out, never estimated.
+      type: object
+      required: [label, source, scope, path, program, arguments, environmentNames, triggers, enabled]
+      properties:
+        label: { type: string }
+        source: { type: string, enum: [launchd] }
+        scope:
+          type: string
+          description: user for a job of ~/Library/LaunchAgents, system for any other.
+          enum: [user, system]
+        path: { type: string, description: The file that defines the job. }
+        program: { type: string, description: Empty when the definition names none. }
+        arguments: { type: array, items: { type: string }, description: The arguments after the program. }
+        environmentNames: { type: array, items: { type: string } }
+        triggers:
+          type: array
+          items: { $ref: "#/components/schemas/SystemScheduleTrigger" }
+        enabled:
+          type: boolean
+          description: The job's state as launchd applies it, its override first, then the definition's Disabled key.
+        nextRunAt:
+          type: string
+          format: date-time
+          description: >-
+            The earliest firing of its calendar intervals, in the machine's time zone. Left out when the job is
+            disabled, or has a StartInterval, which counts from when launchd loaded it.
+        lastRunAt:
+          type: string
+          format: date-time
+          description: When the job last ran. launchd records no such time, so it is always left out on macOS.
+        lastExitCode:
+          type: integer
+          description: >-
+            The status of the job's last exit as launchd reports it, negative for the signal that ended it. Left out when
+            it never exited, is running, or launchd cannot be read.
+
+    SystemScheduleTrigger:
+      description: >-
+        One time trigger as written: a dictionary of StartCalendarInterval, whose missing keys are wildcards, or a
+        StartInterval.
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [calendar, interval] }
+        calendar:
+          type: object
+          properties:
+            minute: { type: integer }
+            hour: { type: integer }
+            day: { type: integer }
+            weekday: { type: integer, description: 0 and 7 are Sunday. }
+            month: { type: integer }
+        intervalSeconds: { type: integer }
+
+    UnreadableSystemSchedule:
+      description: >-
+        A place, or a definition, that could not be read: its path, which of the two it is, why, and the operating
+        system's own words for it.
+      type: object
+      required: [path, kind, reason]
+      properties:
+        path: { type: string }
+        kind: { type: string, enum: [location, entry] }
+        reason:
+          type: string
+          description: >-
+            not_permitted when the user's rights do not let the daemon read it, not_parseable for a definition that is
+            not a property list launchd reads, read_failed for any other failure.
+          enum: [not_permitted, not_parseable, read_failed]
+        detail: { type: string }
 
     GitHubRateLimit:
       description: >-

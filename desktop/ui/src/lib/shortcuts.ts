@@ -38,7 +38,8 @@ export const SHORTCUTS = {
   openExecutions: { group: "dashboard", chords: [{ key: "2", meta: true }] },
   openTasks: { group: "dashboard", chords: [{ key: "3", meta: true }] },
   openHistory: { group: "dashboard", chords: [{ key: "4", meta: true }] },
-  openSettings: { group: "dashboard", chords: [{ key: "5", meta: true }] },
+  openSystemSchedules: { group: "dashboard", chords: [{ key: "5", meta: true }] },
+  openSettings: { group: "dashboard", chords: [{ key: "6", meta: true }] },
   settings: { group: "dashboard", chords: [{ key: ",", meta: true }], accelerator: "CmdOrCtrl+," },
   quit: { group: "dashboard", chords: [{ key: "q", meta: true }], accelerator: "CmdOrCtrl+Q" },
   zoomIn: {

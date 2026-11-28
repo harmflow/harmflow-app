@@ -12,6 +12,7 @@ This directory groups concrete implementations of the daemon's output ports.
 - [harness](./harness/README.md) — harness CLI adapters and process utilities.
 - [httpapi](./httpapi/README.md) — authenticated loopback HTTP and SSE server.
 - [launchd](./launchd/README.md) — macOS user-agent integration.
+- [launchdjobs](./launchdjobs/README.md) — read-only reading of the system's launchd jobs.
 - [schema](./schema/README.md) — schema compilation and validation.
 - [secret](./secret/README.md) — token stores.
 - [sysinfo](./sysinfo/README.md) — sampled system gauges.

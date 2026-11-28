@@ -14,7 +14,7 @@ import { MarkAllRead, NotificationList } from "./NotificationList";
 import { toast } from "./toast";
 import { Banner, Button, Gauge, IconButton, cx } from "./ui";
 
-export type Screen = "overview" | "executions" | "tasks" | "history" | "settings";
+export type Screen = "overview" | "executions" | "tasks" | "history" | "systemSchedules" | "settings";
 
 /** A built-in screen, or the route of a screen a registration added. */
 export type ScreenRoute = Screen | (string & {});
@@ -25,6 +25,7 @@ export const NAV: Array<{ key: Screen; icon: IconName; shortcut: ShortcutId }> =
   { key: "executions", icon: "playFilled", shortcut: "openExecutions" },
   { key: "tasks", icon: "list", shortcut: "openTasks" },
   { key: "history", icon: "history", shortcut: "openHistory" },
+  { key: "systemSchedules", icon: "clock", shortcut: "openSystemSchedules" },
   { key: "settings", icon: "settings", shortcut: "openSettings" },
 ];
 

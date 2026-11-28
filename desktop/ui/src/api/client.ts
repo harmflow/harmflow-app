@@ -30,6 +30,7 @@ import type {
   Spend,
   Stats,
   SystemGauges,
+  SystemSchedules,
   Task,
   TaskInput,
   TaskSummary,
@@ -106,6 +107,9 @@ export const api = {
   /** The current month's spend per day, for the Overview's band. */
   spend: () => call<Spend>("GET", "/spend"),
   system: () => call<SystemGauges>("GET", "/system"),
+  /** A reading of the system's own schedules, made now; the operating system's own are left out unless includeHidden. */
+  systemSchedules: (includeHidden = false) =>
+    call<SystemSchedules>("GET", `/system-schedules${query({ includeHidden: includeHidden || undefined })}`),
   /** GitHub's count of the gh login's hourly limits, REST and GraphQL, for the sidebar's GitHub gauges. */
   githubRateLimit: () => call<GitHubRateLimit>("GET", "/github/rate-limit"),
 

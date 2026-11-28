@@ -604,6 +604,84 @@ type SystemGauges struct {
 	HarmflowDirBytes *int64   `json:"harmflowDirBytes,omitempty"`
 }
 
+// SystemJobReader reads, with the user's own rights and on demand, the jobs the operating system's own scheduler
+// defines on this machine. It only reads: it never writes a definition, changes a job's state, or starts a job's
+// program, and it never asks for elevation.
+type SystemJobReader interface {
+	ReadJobs(ctx context.Context) SystemJobReading
+}
+
+// SystemJobReading is one reading of the system's job definitions: whether any of the places they live in exists on
+// this machine, the jobs read, and the places and definitions that could not be read.
+type SystemJobReading struct {
+	// SourcesPresent is false when none of the places the jobs live in exists, as on a system without launchd.
+	SourcesPresent bool
+	Jobs           []SystemJob
+	Unreadable     []UnreadableJob
+}
+
+// SystemJob is one job definition as its file states it, with what the scheduler reports of it. Program and Arguments
+// are redacted as an execution's raw output is, and of its environment only the variables' names are kept: a reader
+// never returns a credential the definition holds.
+type SystemJob struct {
+	Label string
+	// Path is the file that defines the job.
+	Path string
+	// Scope is SystemJobScopeUser for a job of the user's own folder, SystemJobScopeSystem for any other.
+	Scope string
+	// Protected is true for a job the operating system itself ships, under /System/Library.
+	Protected        bool
+	Program          string
+	Arguments        []string
+	EnvironmentNames []string
+	// Calendars are the job's calendar triggers, one per dictionary of StartCalendarInterval.
+	Calendars []CalendarInterval
+	// IntervalSeconds is the job's StartInterval, 0 when it has none.
+	IntervalSeconds int64
+	// Disabled is the job's state as the scheduler applies it: its override when one is recorded, else the definition's
+	// own Disabled key.
+	Disabled bool
+	// LastExitCode is the status of the job's last exit as the scheduler reports it, a negative number for the signal
+	// that ended it; nil when it never exited, is running, or cannot be read.
+	LastExitCode *int
+}
+
+// CalendarInterval is one dictionary of launchd's StartCalendarInterval. A nil field is a wildcard, as launchd reads a
+// missing key.
+type CalendarInterval struct {
+	Minute  *int `json:"minute,omitempty"`
+	Hour    *int `json:"hour,omitempty"`
+	Day     *int `json:"day,omitempty"`
+	Weekday *int `json:"weekday,omitempty"`
+	Month   *int `json:"month,omitempty"`
+}
+
+// The scopes of a SystemJob.
+const (
+	SystemJobScopeUser   = "user"
+	SystemJobScopeSystem = "system"
+)
+
+// UnreadableJob is a place, or a job definition, that a SystemJobReader could not read: its path, Kind
+// (UnreadableLocation or UnreadableEntry), why (one of the Unreadable reasons), and the operating system's own words
+// for it, which carry no key.
+type UnreadableJob struct {
+	Path   string `json:"path"`
+	Kind   string `json:"kind"`
+	Reason string `json:"reason"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// The kinds and reasons of an UnreadableJob.
+const (
+	UnreadableLocation = "location"
+	UnreadableEntry    = "entry"
+
+	UnreadableNotPermitted = "not_permitted"
+	UnreadableNotParseable = "not_parseable"
+	UnreadableReadFailed   = "read_failed"
+)
+
 // ToolProber reports git and gh.
 type ToolProber interface {
 	Probe(ctx context.Context) []ToolInfo

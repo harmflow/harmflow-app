@@ -606,6 +606,7 @@ func TestAPIGuardOnEveryRoute(t *testing.T) {
 		{"GET /stats", "/stats", nil},
 		{"GET /spend", "/spend", nil},
 		{"GET /system", "/system", nil},
+		{"GET /system-schedules", "/system-schedules", nil},
 		{"GET /github/rate-limit", "/github/rate-limit", nil},
 		{"GET /harnesses", "/harnesses", nil},
 		{"GET /tools", "/tools", nil},
