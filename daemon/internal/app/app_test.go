@@ -615,6 +615,8 @@ type env struct {
 	// names no commit otherwise.
 	revision string
 	dirty    bool
+	// loginAgent stands for a daemon the login agent started, when a test sets it.
+	loginAgent bool
 }
 
 // newEnv starts an App on fake harnesses; configure sets up the env, its fakes included, before the App starts.
@@ -675,7 +677,8 @@ func (e *env) start(t *testing.T, configure ...func(*env)) {
 		Templates: templates, State: e.state, Executions: e.records, Events: e.events, Validator: v, Harnesses: harnesses,
 		Service: e.service, Workspace: &workspace.Reader{}, TickInterval: time.Hour, TimeoutUnit: e.timeoutUnit,
 		SignInTimeout: e.signInTimeout, HarnessTokens: e.harnessTokens, Identify: e.identify,
-		StopDetectionWait: e.stopDetectionWait, StopExecutionsWait: e.stopExecutionsWait, Logger: logger})
+		StopDetectionWait: e.stopDetectionWait, StopExecutionsWait: e.stopExecutionsWait,
+		StartedByLoginAgent: e.loginAgent, Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}

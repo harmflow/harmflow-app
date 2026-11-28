@@ -248,8 +248,9 @@ func Run(cfg Config, registrations ...Registration) error {
 		GitHub:     prober,
 		Workspace:  &workspace.Reader{PathEnv: pathEnv, Env: harnessEnv},
 		HarnessEnv: harnessEnv, DaemonExecutable: exe, DaemonArgs: daemonArgs, DaemonEnv: daemonEnv, Logger: logger,
-		SignInTimeout: signInTimeout(logger),
-		HarnessTokens: harnessTokens(),
+		SignInTimeout:       signInTimeout(logger),
+		HarnessTokens:       harnessTokens(),
+		StartedByLoginAgent: startedByLoginAgent(os.Getenv("XPC_SERVICE_NAME")),
 	})
 	if err != nil {
 		return err
@@ -418,6 +419,13 @@ func harnessTokens() func(string) ports.SecretStore {
 
 // harnessTokenService names the Keychain items of the harnesses' long-lived tokens.
 const harnessTokenService = "com.harmflow.harness-token"
+
+// startedByLoginAgent is whether launchd started this daemon as its login agent; service is $XPC_SERVICE_NAME. launchd
+// sets it to the label of the job it starts, and a process inherits it from whatever started it, so only the agent's
+// exact label counts, as command harmflowd's exit status reads it.
+func startedByLoginAgent(service string) bool {
+	return service == launchd.Label
+}
 
 // signInTimeoutVariable shortens how long a harness's sign-in waits for the browser, as the tests that let one time out
 // need; a duration Go reads, such as 5s. Unset, the use cases' default holds.

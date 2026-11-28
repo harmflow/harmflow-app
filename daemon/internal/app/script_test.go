@@ -235,6 +235,105 @@ func TestScriptRunsAndTheExitStatusDecides(t *testing.T) {
 	}
 }
 
+// harmflow-app#1132: a program that exits non-zero after macOS refused it an Apple Event with -1743 on its standard
+// error fails with its exit code and a reason that names the Automation permission and where to grant it; under the
+// login agent, the reason also says that turning autostart off lets macOS ask. A stand-in program prints the line
+// osascript prints, so no app is controlled. The program's exit, a success with the same line, and the line on standard
+// output keep today's outcome.
+func TestScriptAutomationDenied(t *testing.T) {
+	const deniedLine = `136:231: execution error: Not authorized to send Apple events to Mail. (-1743)`
+	cases := []struct {
+		name       string
+		source     string
+		loginAgent bool
+		status     domain.ExecutionStatus
+		key        string
+	}{
+		{"denied", "echo '" + deniedLine + "' >&2\nexit 1\n", false, domain.StatusFailed, "script_automation_denied"},
+		{"denied under the login agent", "echo '" + deniedLine + "' >&2\nexit 1\n", true, domain.StatusFailed,
+			"script_automation_denied_login_agent"},
+		{"another error on standard error", "echo 'execution error: (-17430)' >&2\nexit 1\n", true, domain.StatusFailed,
+			"script_exit_code"},
+		{"the line on standard output", "echo '" + deniedLine + "'\nexit 1\n", true, domain.StatusFailed,
+			"script_exit_code"},
+		{"a success that printed the line", "echo '" + deniedLine + "' >&2\nexit 0\n", true, domain.StatusCompleted, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, func(e *env) { e.loginAgent = c.loginAgent })
+			e.createScript("denied", "  script:\n    inline:\n      interpreter: [/bin/sh]\n      source: |\n"+
+				indent(c.source, "        "))
+			x := e.runScript("denied", c.status)
+			if x.ErrorKey != c.key {
+				t.Errorf("run: errorKey %q, want %q (error %q)", x.ErrorKey, c.key, x.ErrorMessage)
+			}
+			if x.Script == nil || x.Script.ExitCode == nil {
+				t.Fatalf("run: script record %+v, want an exit code", x.Script)
+			}
+			if c.status == domain.StatusCompleted {
+				return
+			}
+			if *x.Script.ExitCode != 1 || x.ErrorParams["code"] != "1" || x.Attempts[0].ExitCode == nil ||
+				*x.Attempts[0].ExitCode != 1 {
+				t.Errorf("run: exit code %d, params %v, attempts %+v; want code 1 kept", *x.Script.ExitCode, x.ErrorParams,
+					x.Attempts)
+			}
+			if c.key == "script_exit_code" {
+				return
+			}
+			if !strings.Contains(x.ErrorMessage, "System Settings › Privacy & Security › Automation") {
+				t.Errorf("run: error %q, want it to name where to grant the Automation permission", x.ErrorMessage)
+			}
+			if got := strings.Contains(x.ErrorMessage, "autostart"); got != c.loginAgent {
+				t.Errorf("run: error %q names autostart = %v, want %v", x.ErrorMessage, got, c.loginAgent)
+			}
+			// The program's own exit still reads as its exit code in the log.
+			e.output(x.ID)
+			events, _, _ := e.app.ExecutionEvents(x.ID, 0, 0)
+			exited := false
+			for _, ev := range events {
+				exited = exited || ev.Type == domain.EventScriptExited && ev.MessageKey == "script_exit_code"
+			}
+			if !exited {
+				t.Error("run: no script.exited event with script_exit_code")
+			}
+		})
+	}
+}
+
+// indent prefixes every line of s with prefix.
+func indent(s, prefix string) string {
+	lines := strings.SplitAfter(s, "\n")
+	var b strings.Builder
+	for _, l := range lines {
+		if l != "" {
+			b.WriteString(prefix + l)
+		}
+	}
+	return b.String()
+}
+
+// The -1743 code counts only as a whole number, wherever it stands in the line.
+func TestAutomationDenied(t *testing.T) {
+	cases := []struct {
+		line string
+		want bool
+	}{
+		{"136:231: execution error: Not authorized to send Apple events to Mail. (-1743)", true},
+		{"Error: Error: Not authorized to send Apple events to System Events. (-1743)", true},
+		{"-1743", true},
+		{"error -17430", false},
+		{"error -21743", false},
+		{"error 1743", false},
+		{"Not authorized to send Apple events", false},
+	}
+	for _, c := range cases {
+		if got := automationDenied([]byte(c.line)); got != c.want {
+			t.Errorf("automationDenied(%q) = %v, want %v", c.line, got, c.want)
+		}
+	}
+}
+
 // An inline script runs through its interpreter from a file in the execution's directory, in the working directory,
 // with the task's variables, as the user, with the default timeout.
 func TestInlineScriptEnvironmentAndWorkingDirectory(t *testing.T) {

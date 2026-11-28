@@ -137,6 +137,9 @@ type Deps struct {
 	// DefaultStopDetectionWait and DefaultStopExecutionsWait when zero.
 	StopDetectionWait  time.Duration
 	StopExecutionsWait time.Duration
+	// StartedByLoginAgent is true when the daemon's login agent, the autostart setting, started this daemon, rather than
+	// the desktop app or a terminal. A script's failure under it says how to let macOS ask for a permission it denied.
+	StartedByLoginAgent bool
 	// DaemonExecutable and DaemonArgs are what autostart launches.
 	DaemonExecutable string
 	DaemonArgs       []string
