@@ -49,7 +49,8 @@ func (r *ExecutionReport) PullRequestNotOpened() []string {
 }
 
 // StatusForReport maps a report's outcome to the execution's terminal status; no report means the harness
-// finished without one, which is a completed execution. A report whose every work item failed with no pull request
+// finished without one, which is a completed execution when its session selected no work item (the executor ends one
+// that selected some as needing attention). A report whose every work item failed with no pull request
 // is a failed execution, whatever its outcome says. A report of several work items, only some of them failed with no
 // pull request, needs attention, unless its outcome is failed: part of the work was delivered. A draft created with
 // failing tests is a pull request opened.

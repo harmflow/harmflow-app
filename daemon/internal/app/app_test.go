@@ -3001,7 +3001,9 @@ func TestCheckpointText(t *testing.T) {
 }
 
 // codexContext runs task, whose Claude Code attempt runs script and exhausts its quota, and returns the context.json
-// Codex got, after checking it against context.schema.json, and the session context Codex got.
+// Codex got, after checking it against context.schema.json, and the session context Codex got. Neither attempt writes a
+// report, so an execution whose script selects a work item needs attention (harmflow-app#1187), and one that selects
+// none completes.
 func (e *env) codexContext(task, script string) ([]byte, string) {
 	e.t.Helper()
 	e.claude.setScript(func(ports.RunRequest) string { return script + "\necho 'END quota'" })
@@ -3014,7 +3016,7 @@ func (e *env) codexContext(task, script string) ([]byte, string) {
 		return "echo 'END ok'"
 	})
 	r, _ := e.app.RunTask(task)
-	x := e.wait(r.ExecutionID, domain.StatusCompleted)
+	x := e.wait(r.ExecutionID, domain.StatusCompleted, domain.StatusNeedsAttention)
 	if len(x.Attempts) != 2 || x.Attempts[0].Outcome != domain.AttemptQuotaExhausted {
 		e.t.Fatalf("attempts %+v, want a quota ending, then Codex", x.Attempts)
 	}

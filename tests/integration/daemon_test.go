@@ -2565,13 +2565,17 @@ func (d *daemon) storedLog(t *testing.T, executionID string) (api, jsonl []logge
 	return api, jsonl
 }
 
-// throughCompletion is a source's events from its first, which must be execution.created, to its execution.completed.
-// A notice of the completion may follow it, so the sources are compared up to there.
+// throughCompletion is a source's events from its first, which must be execution.created, to its execution.completed,
+// or its execution.needs_attention for a session that selected a work item and wrote no report. A notice of the end may
+// follow it, so the sources are compared up to there.
 func throughCompletion(t *testing.T, source string, events []loggedEvent) []loggedEvent {
 	t.Helper()
-	end := slices.IndexFunc(events, func(e loggedEvent) bool { return e.Type == "execution.completed" })
+	end := slices.IndexFunc(events, func(e loggedEvent) bool {
+		return e.Type == "execution.completed" || e.Type == "execution.needs_attention"
+	})
 	if len(events) == 0 || events[0].Type != "execution.created" || end < 0 {
-		t.Errorf("%s does not run from execution.created to execution.completed: %v", source, events)
+		t.Errorf("%s does not run from execution.created to execution.completed or execution.needs_attention: %v",
+			source, events)
 		return events
 	}
 	return events[:end+1]
@@ -3110,7 +3114,8 @@ func TestRetentionExpiresTheLogAtStart(t *testing.T) {
 }
 
 // Claude Code selects a work item and exhausts its quota; Codex finishes the same execution, in the same workspace and
-// on the same work item.
+// on the same work item. The stand-ins write no report, so the execution that selected the item needs attention
+// (harmflow-app#1187).
 func TestFailoverAcrossHarnesses(t *testing.T) {
 	t.Parallel()
 	d := startDaemon(t, t.TempDir())
@@ -3120,9 +3125,9 @@ func TestFailoverAcrossHarnesses(t *testing.T) {
 	d.call("POST", "/tasks", map[string]any{"yaml": task("failover", prompt,
 		"    fallback:\n      candidates:\n        - provider: codex\n")}, 201)
 	run := d.call("POST", "/tasks/failover/run", nil, 202)
-	x := d.waitStatus(run["executionId"].(string), "completed", "failed")
+	x := d.waitStatus(run["executionId"].(string), "completed", "needs_attention", "failed")
 	attempts := x["attempts"].([]any)
-	if x["status"] != "completed" || len(attempts) != 2 {
+	if x["status"] != "needs_attention" || x["errorKey"] != "report_missing" || len(attempts) != 2 {
 		t.Fatalf("status %v attempts %v error %v", x["status"], attempts, x["errorMessage"])
 	}
 	a1, a2 := attempts[0].(map[string]any), attempts[1].(map[string]any)
@@ -3807,6 +3812,7 @@ func (d *daemon) interruptedOnce(id, key string) {
 // The daemon's side: the session selects a work item, completes a git push, and waits; the daemon is killed as soon as
 // the push's tool.completed is in the log. After the restart, the execution is interrupted and never continued, the
 // item is failed with the push as its last operation, and the next run is a new execution whose context names both.
+// That run selects the item again and writes no report, so it needs attention (harmflow-app#1187).
 func TestKillAfterAPush(t *testing.T) {
 	t.Parallel()
 	const item, push = "o/r#7", "git push -u origin harmflow/7-crash"
@@ -3831,8 +3837,8 @@ func TestKillAfterAPush(t *testing.T) {
 	}
 
 	run := d2.call("POST", "/tasks/pusher/run", nil, 202)
-	next := d2.waitStatus(run["executionId"].(string), "completed", "failed", "interrupted")
-	if next["id"] == id || next["status"] != "completed" {
+	next := d2.waitStatus(run["executionId"].(string), "completed", "needs_attention", "failed", "interrupted")
+	if next["id"] == id || next["status"] != "needs_attention" || next["errorKey"] != "report_missing" {
 		t.Fatalf("the next run: %v %v, error %v", next["id"], next["status"], next["errorMessage"])
 	}
 	ctx := readContext(t, next)
@@ -3848,6 +3854,7 @@ func TestKillAfterAPush(t *testing.T) {
 // The session commits on a branch, pushes it to the workspace repository's origin, a local bare repository, and waits;
 // the daemon is killed and restarted, and the task's next execution runs to its end. Nothing the interrupted one did is
 // undone: the pushed branch and its commit, the local branch, and the workspace's files, the uncommitted one included.
+// The next execution selects the item again and writes no report, so it needs attention (harmflow-app#1187).
 func TestNothingUndoneAfterAKill(t *testing.T) {
 	t.Parallel()
 	const branch = "refs/heads/harmflow/7-crash"
@@ -3858,7 +3865,8 @@ func TestNothingUndoneAfterAKill(t *testing.T) {
 
 	d2 := startDaemon(t, home)
 	run := d2.call("POST", "/tasks/no-undo/run", nil, 202)
-	if next := d2.waitStatus(run["executionId"].(string), "completed", "failed", "interrupted"); next["status"] != "completed" {
+	if next := d2.waitStatus(run["executionId"].(string), "completed", "needs_attention", "failed",
+		"interrupted"); next["status"] != "needs_attention" {
 		t.Fatalf("the next execution: %v, error %v", next["status"], next["errorMessage"])
 	}
 	if got := git(t, remote, "rev-parse", branch); got != pushed {
@@ -3886,7 +3894,8 @@ func TestNothingUndoneAfterAKill(t *testing.T) {
 // The daemon's side: the session selects a work item, opens a pull request, and waits; the daemon is killed once the
 // execution names the pull request. The next execution's context lists the interrupted execution with its work item and
 // the pull request as its last operation, and its recent executions carry the pull request's URL: what the next session
-// reconciles with, instead of opening another.
+// reconciles with, instead of opening another. The next execution selects the item again and writes no report, so it
+// needs attention (harmflow-app#1187).
 func TestKillAfterAPullRequest(t *testing.T) {
 	t.Parallel()
 	const item, url = "o/r#8", "https://github.com/o/r/pull/8"
@@ -3916,8 +3925,8 @@ func TestKillAfterAPullRequest(t *testing.T) {
 		t.Fatalf("status %v, pullRequestUrl %v", x["status"], x["pullRequestUrl"])
 	}
 	run := d2.call("POST", "/tasks/opener/run", nil, 202)
-	next := d2.waitStatus(run["executionId"].(string), "completed", "failed", "interrupted")
-	if next["status"] != "completed" {
+	next := d2.waitStatus(run["executionId"].(string), "completed", "needs_attention", "failed", "interrupted")
+	if next["status"] != "needs_attention" {
 		t.Fatalf("the next execution: %v, error %v", next["status"], next["errorMessage"])
 	}
 	ctx := readContext(t, next)

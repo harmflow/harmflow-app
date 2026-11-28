@@ -483,6 +483,7 @@ export const esES: Resources = {
     report_not_json: "report.json no es un JSON válido; se ignoró",
     report_schema_invalid: "report.json no sigue su schema ({{path}}: {{detail}}); se ignoró",
     report_not_decodable: "report.json no se puede decodificar ({{detail}}); se ignoró",
+    report_missing: "report.json no se escribió; se perdieron los resultados de {{workItems}}",
     work_item_key_invalid:
       'el elemento de trabajo "{{workItem}}" no es una clave de la forma owner/repo#<número>; su selección se ignoró',
     pull_request_not_opened: "el pull request de {{workItem}} no se abrió",
