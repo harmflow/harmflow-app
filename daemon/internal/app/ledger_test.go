@@ -213,7 +213,9 @@ func TestSkippedItemKeepsItsStatus(t *testing.T) {
 
 // harmflow-app#569: a work_item.selected line whose key is not owner/repo#<number> changes neither the execution's
 // record nor the ledger, and the log says it was ignored, with its key, under no work item. A key of that form is
-// tracked as before, and a line of another form after it leaves the record naming that one.
+// tracked as before, and a line of another form after it leaves the record naming that one. harmflow-app#1187: the
+// session writes no report, so an execution whose session selected only ignored keys completes, and one that selected a
+// tracked item needs attention.
 func TestSelectionOfAKeyOfAnotherFormIsIgnored(t *testing.T) {
 	const ignoredText = "its selection was ignored"
 	for _, tc := range []struct {
@@ -222,12 +224,13 @@ func TestSelectionOfAKeyOfAnotherFormIsIgnored(t *testing.T) {
 		tracked string   // the work item the record and the ledger name, "" for none
 		ignored []string // the keys the log says were ignored, in order
 		wait    string   // a text the log holds once the daemon has read every line
+		want    domain.ExecutionStatus
 	}{
-		{"another form", []string{"o/r#81 8"}, "", []string{"o/r#81 8"}, ignoredText},
-		{"no key", []string{""}, "", []string{""}, ignoredText},
-		{"owner/repo#<number>", []string{"o/r#81"}, "o/r#81", nil, "Select o/r#81"},
+		{"another form", []string{"o/r#81 8"}, "", []string{"o/r#81 8"}, ignoredText, domain.StatusCompleted},
+		{"no key", []string{""}, "", []string{""}, ignoredText, domain.StatusCompleted},
+		{"owner/repo#<number>", []string{"o/r#81"}, "o/r#81", nil, "Select o/r#81", domain.StatusNeedsAttention},
 		{"another form after owner/repo#<number>", []string{"o/r#81", "o/r#81 8"}, "o/r#81", []string{"o/r#81 8"},
-			ignoredText},
+			ignoredText, domain.StatusNeedsAttention},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -240,7 +243,7 @@ func TestSelectionOfAKeyOfAnotherFormIsIgnored(t *testing.T) {
 				}
 				lines = append(lines, line+"}")
 			}
-			x := runTask(e, "selector", domain.StatusCompleted, `P="$HARMFLOW_EXECUTION_DIR/progress.jsonl"; L="`+
+			x := runTask(e, "selector", tc.want, `P="$HARMFLOW_EXECUTION_DIR/progress.jsonl"; L="`+
 				e.app.d.Paths.Logs+`/$HARMFLOW_EXECUTION_ID.jsonl"
 printf '%s\n' '`+strings.Join(lines, `' '`)+`' >> "$P"
 until grep -qF '`+tc.wait+`' "$L"; do sleep 0.05; done
@@ -295,6 +298,7 @@ echo 'END ok'`)
 
 // harmflow-app#312: an item the session selected and left without a result counts as an operational failure whatever
 // ended the execution, every item it selected included, not only the last; an item with a result counts none.
+// harmflow-app#1187: with no report, the execution needs attention.
 func TestUnreportedItemCountsAFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -306,7 +310,7 @@ func TestUnreportedItemCountsAFailure(t *testing.T) {
 		{"needs attention", `{"outcome":"needs_attention","workItems":[{"key":"o/r#1","outcome":"completed"}]}`,
 			domain.StatusNeedsAttention},
 		{"failed", `{"outcome":"failed","workItems":[{"key":"o/r#1","outcome":"completed"}]}`, domain.StatusFailed},
-		{"no report", "", domain.StatusCompleted},
+		{"no report", "", domain.StatusNeedsAttention},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -425,6 +429,54 @@ func TestIgnoredReportNeedsAttention(t *testing.T) {
 			for _, key := range []string{"o/r#1", "o/r#2"} {
 				if w := ledgerItem(e, "ignored", key); w == nil || w.Status != domain.WorkItemFailed || w.Failures != 1 {
 					t.Errorf("%s, selected, its result ignored: %+v; want failed, with one failure", key, w)
+				}
+			}
+		})
+	}
+}
+
+// harmflow-app#1187: a session that selected work items and wrote no report loses their results, as an ignored report
+// does, so the execution needs attention, with a reason and a warning that say no report was written and name every
+// item it selected; each item still counts one failure. A session that selected no work item and wrote no report
+// completes, with no reason.
+func TestMissingReportNeedsAttention(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		script func(logs string) string
+		want   domain.ExecutionStatus
+		named  string // the work items the reason names, "" for no reason
+	}{
+		{"work items selected", func(logs string) string { return selectTwo(logs) + "echo 'END ok'" },
+			domain.StatusNeedsAttention, "o/r#1, o/r#2"},
+		{"no work item selected", func(string) string { return "echo 'END ok'" }, domain.StatusCompleted, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.create("unreported", "")
+			x := runTask(e, "unreported", tc.want, tc.script(e.app.d.Paths.Logs))
+
+			if tc.named == "" {
+				if x.ErrorKey != "" || len(x.Warnings) != 0 {
+					t.Errorf("GetExecution(%s): error %q, warnings %+v; want neither", x.ID, x.ErrorKey, x.Warnings)
+				}
+				return
+			}
+			if x.ErrorKey != "report_missing" || x.ErrorParams["workItems"] != tc.named ||
+				!strings.Contains(x.ErrorMessage, "report.json was not written") ||
+				!strings.Contains(x.ErrorMessage, tc.named) {
+				t.Errorf("error of the execution: %q %v %q; want report_missing, saying no report was written and naming %s",
+					x.ErrorKey, x.ErrorParams, x.ErrorMessage, tc.named)
+			}
+			if !slices.ContainsFunc(x.Warnings, func(w domain.Warning) bool {
+				return w.Key == "report_missing" && w.Params["workItems"] == tc.named
+			}) {
+				t.Errorf("warnings %+v; want one with the key report_missing naming %s", x.Warnings, tc.named)
+			}
+			for _, key := range []string{"o/r#1", "o/r#2"} {
+				if w := ledgerItem(e, "unreported", key); w == nil || w.Status != domain.WorkItemFailed || w.Failures != 1 ||
+					w.LastExecutionID != x.ID {
+					t.Errorf("%s, selected and left without a report: %+v; want failed, with one failure, by %s", key, w,
+						x.ID)
 				}
 			}
 		})

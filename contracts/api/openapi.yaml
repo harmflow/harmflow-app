@@ -1447,6 +1447,7 @@ components:
         - report_not_json
         - report_schema_invalid
         - report_not_decodable
+        - report_missing
         - work_item_key_invalid
         - pull_request_not_opened
         - pull_requests_not_opened

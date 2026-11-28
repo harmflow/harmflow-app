@@ -1569,8 +1569,20 @@ func (r *run) outcomeFromReport() (domain.ExecutionStatus, domain.Text) {
 		r.a.mu.Lock()
 		r.x.Summary = trimTo(r.finalText, 4000)
 		r.x.Changed()
+		var keys []string
+		for _, s := range r.selected {
+			keys = append(keys, s.key)
+		}
 		r.a.mu.Unlock()
-		return domain.StatusCompleted, domain.Text{}
+		if len(keys) == 0 {
+			return domain.StatusCompleted, domain.Text{}
+		}
+		// The work items the session selected lose their results, as with an ignored report, so the execution needs
+		// attention, with a reason that names them.
+		text := domain.T("report_missing", "report.json was not written; the results of {{workItems}} were lost",
+			"workItems", strings.Join(keys, ", "))
+		r.warn(domain.Warning{Code: domain.WarningOther, Text: text}, "", false)
+		return domain.StatusNeedsAttention, text
 	}
 	// An ignored report loses its work items' results, so the execution needs attention, with the reason it was ignored.
 	value, err := schema.FromJSON(data)
