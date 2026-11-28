@@ -1046,6 +1046,12 @@ body:has([aria-modal="true"]) .tooltip {
   border-color: rgba(var(--hf-rgb-violet), 0.45);
 }
 
+.counter--neutral .counter__icon {
+  color: var(--hf-color-neutral);
+  background: var(--hf-color-neutral-soft);
+  border-color: rgba(var(--hf-rgb-neutral), 0.45);
+}
+
 .counter__text {
   display: flex;
   flex-direction: column;

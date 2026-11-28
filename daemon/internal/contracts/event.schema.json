@@ -66,6 +66,7 @@
         "execution.cancel_requested",
         "execution.completed",
         "execution.no_work",
+        "execution.out_of_quota",
         "execution.failed",
         "execution.cancelled",
         "execution.interrupted",

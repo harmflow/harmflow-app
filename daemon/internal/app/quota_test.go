@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func sessionFull() (domain.Quota, error) {
 
 // A task that allows no extra usage does not start an attempt on a harness whose quota is exhausted: the execution
 // moves to its fallback, with an event that names the harness and when its quota resets, and the move counts as a
-// switch. With no fallback, it fails with that reason.
+// switch. With no fallback, it ends out of quota with that reason, not failed.
 func TestExhaustedQuotaHoldsTheAttemptBack(t *testing.T) {
 	e := newEnv(t)
 	e.create("held", codexFallback)
@@ -45,7 +46,7 @@ func TestExhaustedQuotaHoldsTheAttemptBack(t *testing.T) {
 	}
 
 	r, _ = e.app.RunTask("alone")
-	x = e.wait(r.ExecutionID, domain.StatusFailed)
+	x = e.wait(r.ExecutionID, domain.StatusOutOfQuota)
 	if len(x.Attempts) != 0 || x.ErrorKey != "no_alternative_harness_detail" ||
 		x.ErrorParams["detailKey"] != "quota_exhausted_until" || !strings.Contains(x.ErrorMessage, "Current session") {
 		t.Errorf("attempts %+v, error %q (%s %v); want no attempt and the exhausted session window as the reason",
@@ -395,7 +396,7 @@ func setShare(t *testing.T, e *env, share float64) {
 
 // With a share of 95, a reading below it starts the attempt on Claude Code, and a reading at it moves the execution to
 // its fallback before the session opens, with an event that names Claude Code, the share, and when the window resets.
-// With no fallback, the execution fails with that reason.
+// With no fallback, the execution ends out of quota with that reason, not failed.
 func TestQuotaShareHoldsTheAttemptBack(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -442,7 +443,7 @@ func TestQuotaShareHoldsTheAttemptBack(t *testing.T) {
 	e.create("alone", "")
 	e.claude.setQuota(sessionAt(95))
 	r, _ := e.app.RunTask("alone")
-	x := e.wait(r.ExecutionID, domain.StatusFailed)
+	x := e.wait(r.ExecutionID, domain.StatusOutOfQuota)
 	if len(x.Attempts) != 0 || x.ErrorParams["detailKey"] != "quota_share_reached_until" {
 		t.Errorf("attempts %+v, error %q (%s %v); want no attempt and the share as the reason", x.Attempts, x.ErrorMessage,
 			x.ErrorKey, x.ErrorParams)
@@ -490,8 +491,8 @@ func TestQuotaShareNeverEndsARunningAttempt(t *testing.T) {
 // harmflow-app#977: a Claude Code session whose usage an admin disabled, replayed from the stream Claude Code 2.1.309
 // printed and read by the Claude Code adapter, is not retried and does not wait for its reset. With a fallback that
 // does not fail over on quota, the execution fails after that one attempt with the CLI's message; with no fallback, it
-// fails as having no alternative, the CLI's message as the detail. The rate limit's short wait and single retry make a
-// retry show as a second attempt and a harness.rate_limited event, not as a test waiting for the reset.
+// ends out of quota as having no alternative, the CLI's message as the detail. The rate limit's short wait and single
+// retry make a retry show as a second attempt and a harness.rate_limited event, not as a test waiting for the reset.
 func TestAdminDisabledUsageFailsAtOnce(t *testing.T) {
 	const message = "Your usage allocation has been disabled by your admin · run /usage-credits to ask your admin for a higher limit"
 	const rateLimit = "  execution:\n    rateLimit:\n      maxRetries: 1\n      initialWaitSeconds: 1\n      maxWaitSeconds: 1\n"
@@ -503,9 +504,11 @@ func TestAdminDisabledUsageFailsAtOnce(t *testing.T) {
 	cases := []struct {
 		name, extra string
 		key         string // the execution's error key; none for the CLI's own message
+		status      domain.ExecutionStatus
 	}{
-		{"failover off", "    fallback:\n      on: [harness_unavailable]\n      candidates:\n        - provider: codex\n" + rateLimit, ""},
-		{"no next harness", rateLimit, "no_alternative_harness_detail"},
+		{"failover off", "    fallback:\n      on: [harness_unavailable]\n      candidates:\n        - provider: codex\n" + rateLimit, "",
+			domain.StatusFailed},
+		{"no next harness", rateLimit, "no_alternative_harness_detail", domain.StatusOutOfQuota},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -516,7 +519,7 @@ func TestAdminDisabledUsageFailsAtOnce(t *testing.T) {
 			e.claude.setScript(func(ports.RunRequest) string { return script })
 			e.create("disabled", c.extra)
 			r, _ := e.app.RunTask("disabled")
-			x := e.wait(r.ExecutionID, domain.StatusFailed)
+			x := e.wait(r.ExecutionID, c.status)
 			if len(x.Attempts) != 1 || x.Attempts[0].Harness != domain.HarnessClaudeCode ||
 				x.Attempts[0].Outcome != domain.AttemptQuotaExhausted || x.HarnessSwitches != 0 {
 				t.Fatalf("attempts %+v, %d switches; want one quota-exhausted Claude Code attempt and no switch", x.Attempts,
@@ -532,6 +535,121 @@ func TestAdminDisabledUsageFailsAtOnce(t *testing.T) {
 			if counts[domain.EventHarnessRateLimited] != 0 || counts[domain.EventHarnessSwitched] != 0 {
 				t.Errorf("%d %s and %d %s events, want none", counts[domain.EventHarnessRateLimited],
 					domain.EventHarnessRateLimited, counts[domain.EventHarnessSwitched], domain.EventHarnessSwitched)
+			}
+		})
+	}
+}
+
+// noticesOf lists the event types of the notices of one execution, oldest first.
+func noticesOf(e *env, executionID string) []string {
+	var got []string
+	notices := e.app.Notifications(false)
+	for i := len(notices) - 1; i >= 0; i-- { // the list is newest first
+		if notices[i].ExecutionID == executionID {
+			got = append(got, notices[i].EventType+" "+notices[i].Severity)
+		}
+	}
+	return got
+}
+
+// A harness chain that ends on quota with no alternative ends out_of_quota, not failed, whichever way the quota ran
+// out: mid-session, or for extra usage the task does not allow. It records its reason, logs execution.out_of_quota at
+// info severity and no execution.failed, and gives no failure notice, though its task notifies the failed and the
+// no-alternative events by default.
+func TestQuotaEndingsEndOutOfQuota(t *testing.T) {
+	for _, c := range []struct {
+		name, extra, script, detailKey string
+	}{
+		{"mid-session", "", "echo 'END quota'", ""},
+		{"extra usage not allowed", "  execution:\n    cancelGraceSeconds: 1\n", "echo 'EXTRA usage'; sleep 30; echo 'END ok'",
+			"extra_usage_stopped"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.create("spent", c.extra)
+			e.claude.setScript(func(ports.RunRequest) string { return c.script })
+			r, _ := e.app.RunTask("spent")
+			x := e.wait(r.ExecutionID, domain.StatusOutOfQuota)
+			e.idle("spent") // the notices are decided once the execution has returned
+			if len(x.Attempts) != 1 || x.Attempts[0].Outcome != domain.AttemptQuotaExhausted {
+				t.Fatalf("attempts %+v, want one that exhausted its quota", x.Attempts)
+			}
+			if x.ErrorKey != "no_alternative_harness_detail" || (c.detailKey != "" && x.ErrorParams["detailKey"] != c.detailKey) {
+				t.Errorf("the execution's reason is %q (%s %v), want no_alternative_harness_detail with detail %q",
+					x.ErrorMessage, x.ErrorKey, x.ErrorParams, c.detailKey)
+			}
+			counts, last := e.eventCounts(r.ExecutionID)
+			if counts[domain.EventExecutionOutOfQuota] != 1 || counts[domain.EventExecutionFailed] != 0 {
+				t.Errorf("%d %s and %d %s events, want 1 and 0", counts[domain.EventExecutionOutOfQuota],
+					domain.EventExecutionOutOfQuota, counts[domain.EventExecutionFailed], domain.EventExecutionFailed)
+			}
+			if ev := last[domain.EventExecutionOutOfQuota]; ev.Severity != domain.SeverityInfo {
+				t.Errorf("%s at %s severity, want info", ev.Type, ev.Severity)
+			}
+			if ev := last[domain.EventHarnessNoAlternative]; ev.Severity == domain.SeverityError ||
+				ev.Payload["reason"] != string(domain.ClassQuotaExhausted) {
+				t.Errorf("%s = %+v, want a quota_exhausted reason below error severity", domain.EventHarnessNoAlternative, ev)
+			}
+			if got := noticesOf(e, r.ExecutionID); len(got) != 0 {
+				t.Errorf("notices %v, want none: a quota ending is no failure notice", got)
+			}
+		})
+	}
+}
+
+// A session that reported a pull request before its quota ran out ends needs_attention, not out_of_quota, and warns
+// the user; the no-alternative event still gives no failure notice.
+func TestQuotaEndingAfterAReportedPullRequestNeedsAttention(t *testing.T) {
+	e := newEnv(t)
+	e.create("partial", "")
+	const url = "https://github.com/o/r/pull/9"
+	e.claude.setScript(func(ports.RunRequest) string {
+		return `P="$HARMFLOW_EXECUTION_DIR/progress.jsonl"; L="` + e.app.d.Paths.Logs + `/$HARMFLOW_EXECUTION_ID.jsonl"
+printf '%s\n' '{"type":"pull_request.created","url":"` + url + `","number":9,"workItem":"o/r#7"}' >> "$P"
+until grep -qF '` + url + `' "$L"; do sleep 0.05; done
+echo 'END quota'`
+	})
+	r, _ := e.app.RunTask("partial")
+	x := e.wait(r.ExecutionID, domain.StatusNeedsAttention)
+	e.idle("partial")
+	if x.PullRequestURL != url || x.ErrorKey != "no_alternative_harness_detail" {
+		t.Errorf("pull request %q, reason %q (%s); want %s and no_alternative_harness_detail", x.PullRequestURL,
+			x.ErrorMessage, x.ErrorKey, url)
+	}
+	counts, _ := e.eventCounts(r.ExecutionID)
+	if counts[domain.EventExecutionNeedsAttention] != 1 || counts[domain.EventExecutionOutOfQuota] != 0 {
+		t.Errorf("%d %s and %d %s events, want 1 and 0", counts[domain.EventExecutionNeedsAttention],
+			domain.EventExecutionNeedsAttention, counts[domain.EventExecutionOutOfQuota], domain.EventExecutionOutOfQuota)
+	}
+	want := []string{domain.EventPullRequestCreated + " info", domain.EventExecutionNeedsAttention + " warning"}
+	if got := noticesOf(e, r.ExecutionID); !slices.Equal(got, want) {
+		t.Errorf("notices %v, want %v", got, want)
+	}
+}
+
+// execution.out_of_quota is an event a task may choose, off by default: chosen, it notifies at the all level, at info
+// severity, and never at failures_and_attention.
+func TestOutOfQuotaNotifiesOnlyWhenChosenAtAll(t *testing.T) {
+	for _, c := range []struct {
+		level, events string
+		want          []string
+	}{
+		{"all", "[execution.out_of_quota]", []string{domain.EventExecutionOutOfQuota + " info"}},
+		{"failures_and_attention", "[execution.out_of_quota]", nil},
+		{"all", "[execution.failed, harness.no_alternative]", nil},
+	} {
+		t.Run(c.level+" "+c.events, func(t *testing.T) {
+			e := newEnv(t)
+			e.create("chosen", "  notifications:\n    native:\n      events: "+c.events+"\n")
+			if _, err := e.app.UpdateSettings(SettingsPatch{NotificationLevel: &c.level}); err != nil {
+				t.Fatalf("UpdateSettings(%s): %v", c.level, err)
+			}
+			e.claude.setScript(func(ports.RunRequest) string { return "echo 'END quota'" })
+			r, _ := e.app.RunTask("chosen")
+			e.wait(r.ExecutionID, domain.StatusOutOfQuota)
+			e.idle("chosen")
+			if got := noticesOf(e, r.ExecutionID); !slices.Equal(got, c.want) {
+				t.Errorf("notices at %s choosing %s = %v, want %v", c.level, c.events, got, c.want)
 			}
 		})
 	}

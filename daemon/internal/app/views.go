@@ -255,24 +255,27 @@ func (a *App) ExecutionOutput(id string, limit int64) (ExecutionOutput, error) {
 }
 
 // Activity counts executions per hour, oldest hour first: those started in it, those started in it after waiting more
-// than 5 seconds, and those that ended in it completed, failed, or with no work.
+// than 5 seconds, and those that ended in it completed, failed, with no work, or out of quota.
 type Activity struct {
-	Running   []int `json:"running"`
-	Queued    []int `json:"queued"`
-	Completed []int `json:"completed"`
-	Failed    []int `json:"failed"`
-	NoWork    []int `json:"noWork"`
+	Running    []int `json:"running"`
+	Queued     []int `json:"queued"`
+	Completed  []int `json:"completed"`
+	Failed     []int `json:"failed"`
+	NoWork     []int `json:"noWork"`
+	OutOfQuota []int `json:"outOfQuota"`
 }
 
-// Stats is the execution counters: executions running and queued now, those that completed, failed, or found no work
-// since midnight, and their activity over the last hours. An execution that found no work counts in NoWorkToday alone.
+// Stats is the execution counters: executions running and queued now, those that completed, failed, found no work, or
+// ran out of quota since midnight, and their activity over the last hours. An execution that found no work counts in
+// NoWorkToday alone, and one that ran out of quota in OutOfQuotaToday alone, never in FailedToday.
 type Stats struct {
-	Running        int      `json:"running"`
-	Queued         int      `json:"queued"`
-	CompletedToday int      `json:"completedToday"`
-	FailedToday    int      `json:"failedToday"`
-	NoWorkToday    int      `json:"noWorkToday"`
-	Activity       Activity `json:"activity"`
+	Running         int      `json:"running"`
+	Queued          int      `json:"queued"`
+	CompletedToday  int      `json:"completedToday"`
+	FailedToday     int      `json:"failedToday"`
+	NoWorkToday     int      `json:"noWorkToday"`
+	OutOfQuotaToday int      `json:"outOfQuotaToday"`
+	Activity        Activity `json:"activity"`
 }
 
 // Stats counts executions for the counters of the executions screen, with per-hour activity for the last 12 hours.
@@ -292,7 +295,7 @@ func (a *App) Stats() Stats {
 		return i
 	}
 	s := Stats{Activity: Activity{Running: make([]int, hours), Queued: make([]int, hours), Completed: make([]int, hours),
-		Failed: make([]int, hours), NoWork: make([]int, hours)}}
+		Failed: make([]int, hours), NoWork: make([]int, hours), OutOfQuota: make([]int, hours)}}
 	count := func(status domain.ExecutionStatus, created time.Time, started, ended *time.Time) {
 		if ended != nil && !ended.Before(midnight) {
 			switch status {
@@ -300,6 +303,8 @@ func (a *App) Stats() Stats {
 				s.CompletedToday++
 			case domain.StatusNoWork:
 				s.NoWorkToday++
+			case domain.StatusOutOfQuota:
+				s.OutOfQuotaToday++
 			case domain.StatusFailed, domain.StatusInterrupted:
 				s.FailedToday++
 			}
@@ -316,6 +321,8 @@ func (a *App) Stats() Stats {
 				s.Activity.Completed[i]++
 			case domain.StatusNoWork:
 				s.Activity.NoWork[i]++
+			case domain.StatusOutOfQuota:
+				s.Activity.OutOfQuota[i]++
 			case domain.StatusFailed, domain.StatusInterrupted:
 				s.Activity.Failed[i]++
 			}

@@ -196,7 +196,7 @@ export function ExecutionDetail({
       {prominent.length ? (
         <div className="detail__alerts">
           {prominent.slice(-3).map((e) => (
-            <Banner key={e.id} tone={e.type === "harness.switched" ? "magenta" : e.type === "harness.no_alternative" ? "danger" : "warning"} icon={BANNER_ICON[e.type] ?? "shield"}>
+            <Banner key={e.id} tone={e.type === "harness.switched" ? "magenta" : e.type === "harness.no_alternative" && e.severity === "error" ? "danger" : "warning"} icon={BANNER_ICON[e.type] ?? "shield"}>
               <strong>{t(`eventTypes.${e.type}` as never, { defaultValue: e.type }) as string}</strong>
               {e.message ? <span className="mono"> — {eventText(e)}</span> : null}
             </Banner>

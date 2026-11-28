@@ -1045,7 +1045,7 @@ mod tests {
 
     #[test]
     fn ended_executions_leave_the_icon_idle() {
-        for status in ["completed", "failed", "cancelled", "interrupted", "no_work", "needs_attention"] {
+        for status in ["completed", "failed", "cancelled", "interrupted", "no_work", "out_of_quota", "needs_attention"] {
             assert_idle(&state_of(vec![execution("exec-1", status)]), status);
         }
     }

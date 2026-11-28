@@ -36,15 +36,22 @@ var failureEvents = map[string]bool{
 var reasonParam = map[string]string{
 	domain.EventExecutionFailed: "error", domain.EventExecutionNeedsAttention: "reason",
 	domain.EventHarnessUnavailable: "reason", domain.EventHarnessNoAlternative: "reason",
+	domain.EventExecutionOutOfQuota: "reason",
 }
 
-// notifiable maps an emitted event to the notifiable event a task chooses.
+// notifiable maps an emitted event to the notifiable event a task chooses. A harness chain that ended on quota is no
+// failure, so its no-alternative event notifies nothing: the execution's out_of_quota event is the one a task chooses.
 func notifiable(e domain.Event) string {
 	switch e.Type {
+	case domain.EventHarnessNoAlternative:
+		if reason, _ := e.Payload["reason"].(string); reason == string(domain.ClassQuotaExhausted) {
+			return ""
+		}
+		return e.Type
 	case domain.EventExecutionStarted, domain.EventExecutionCompleted, domain.EventExecutionFailed,
 		domain.EventExecutionCancelled, domain.EventExecutionNeedsAttention, domain.EventPullRequestCreated,
 		domain.EventPullRequestUpdated, domain.EventTestFailed, domain.EventHarnessUnavailable,
-		domain.EventHarnessNoAlternative:
+		domain.EventExecutionOutOfQuota:
 		return e.Type
 	case domain.EventExecutionInterrupted:
 		return domain.EventExecutionFailed
@@ -264,6 +271,8 @@ func englishNotice(kind, task string, p map[string]string) (string, string) {
 		return "Execution failed", task + " failed: " + p["error"]
 	case domain.EventExecutionCancelled:
 		return "Execution cancelled", task + " was cancelled."
+	case domain.EventExecutionOutOfQuota:
+		return "Out of quota", task + " ran out of quota: " + p["reason"]
 	case domain.EventExecutionNeedsAttention:
 		return "Needs your attention", task + " needs a human to act: " + p["reason"]
 	case domain.EventPullRequestCreated:

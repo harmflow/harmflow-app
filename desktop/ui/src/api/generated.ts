@@ -1007,13 +1007,14 @@ export interface components {
             builtinsDir: string;
             diskUsageBytes?: number;
         };
-        /** @description The execution counters: executions running and queued now, those that completed, failed, or found no work since midnight, and their activity over the last hours. An execution that found no work counts in noWorkToday alone, never as completed or failed. */
+        /** @description The execution counters: executions running and queued now, those that completed, failed, found no work, or ran out of quota since midnight, and their activity over the last hours. An execution that found no work counts in noWorkToday alone, never as completed or failed. An execution that ran out of quota counts in outOfQuotaToday alone, never in failedToday. */
         Stats: {
             running: number;
             queued: number;
             completedToday: number;
             failedToday: number;
             noWorkToday: number;
+            outOfQuotaToday: number;
             /** @description Per hour, the last 12 hours, oldest first. */
             activity: {
                 running: number[];
@@ -1021,6 +1022,7 @@ export interface components {
                 completed: number[];
                 failed: number[];
                 noWork: number[];
+                outOfQuota: number[];
             };
         };
         /** @description The current month's spend per day, summed when asked for from each attempt's figures in the summaries of the executions, for every task. Days follow the machine's time zone, and an attempt counts on the day it ended: one still running counts on no day yet. */
@@ -1473,7 +1475,7 @@ export interface components {
             executionId?: string;
         };
         /** @enum {string} */
-        ExecutionStatus: "queued" | "preparing" | "running" | "switching_harness" | "testing" | "publishing" | "completed" | "no_work" | "failed" | "cancelled" | "interrupted" | "needs_attention";
+        ExecutionStatus: "queued" | "preparing" | "running" | "switching_harness" | "testing" | "publishing" | "completed" | "no_work" | "out_of_quota" | "failed" | "cancelled" | "interrupted" | "needs_attention";
         /** @enum {string} */
         Trigger: "manual" | "schedule" | "catch_up" | "run_again";
         CustomEntryInput: {

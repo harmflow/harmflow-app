@@ -72,6 +72,7 @@ export const ACTIVE_STATUSES: readonly ExecutionStatus[] = [
 export const TERMINAL_STATUSES: readonly ExecutionStatus[] = [
   "completed",
   "no_work",
+  "out_of_quota",
   "failed",
   "cancelled",
   "interrupted",

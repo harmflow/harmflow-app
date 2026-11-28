@@ -30,7 +30,7 @@ func scanStats(a *App) Stats {
 		return min(int(t.Sub(start)/time.Hour), hours-1)
 	}
 	s := Stats{Activity: Activity{Running: make([]int, hours), Queued: make([]int, hours), Completed: make([]int, hours),
-		Failed: make([]int, hours), NoWork: make([]int, hours)}}
+		Failed: make([]int, hours), NoWork: make([]int, hours), OutOfQuota: make([]int, hours)}}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.eachSummaryLocked(func(x *domain.ExecutionSummary) {
@@ -42,12 +42,15 @@ func scanStats(a *App) Stats {
 		}
 		done := x.Status == domain.StatusCompleted
 		noWork := x.Status == domain.StatusNoWork
+		outOfQuota := x.Status == domain.StatusOutOfQuota
 		failed := x.Status == domain.StatusFailed || x.Status == domain.StatusInterrupted
 		if x.EndedAt != nil && !x.EndedAt.Before(midnight) {
 			if done {
 				s.CompletedToday++
 			} else if noWork {
 				s.NoWorkToday++
+			} else if outOfQuota {
+				s.OutOfQuotaToday++
 			} else if failed {
 				s.FailedToday++
 			}
@@ -63,6 +66,8 @@ func scanStats(a *App) Stats {
 				s.Activity.Completed[i]++
 			} else if noWork {
 				s.Activity.NoWork[i]++
+			} else if outOfQuota {
+				s.Activity.OutOfQuota[i]++
 			} else if failed {
 				s.Activity.Failed[i]++
 			}
@@ -235,6 +240,56 @@ func TestStatsCountsNoWorkApart(t *testing.T) {
 	add(domain.StatusNoWork, 0)
 	if got := e.app.Stats().NoWorkToday; got != 3 {
 		t.Errorf("after one more ends with no work, NoWorkToday = %d, want 3", got)
+	}
+}
+
+// An execution that ran out of quota counts in the Out of quota counter and its hourly series alone, never as failed,
+// and only from midnight in the machine's time zone, as the other counters do.
+func TestStatsCountsOutOfQuotaApart(t *testing.T) {
+	e := newEnv(t)
+	e.create("alpha", "")
+	now := e.clock.Now() // 08:00, so midnight is 8 hours ago and the counted hours start at 21:00 yesterday
+	at := func(d time.Duration) *time.Time { t := now.Add(d); return &t }
+	add := func(status domain.ExecutionStatus, ended time.Duration) {
+		x := domain.NewExecution(domain.TaskDocument{Metadata: domain.TaskMetadata{ID: "alpha"}}, domain.TriggerManual,
+			nil, *at(ended - time.Minute))
+		x.Status, x.StartedAt, x.EndedAt = status, at(ended-time.Minute), at(ended)
+		e.app.mu.Lock()
+		e.app.addExecutionLocked(x)
+		e.app.mu.Unlock()
+		e.app.persistExecution(x)
+	}
+	add(domain.StatusOutOfQuota, -2*time.Hour)
+	add(domain.StatusOutOfQuota, -time.Hour)
+	add(domain.StatusCompleted, -3*time.Hour)
+	add(domain.StatusFailed, -4*time.Hour)
+	add(domain.StatusOutOfQuota, -10*time.Hour) // yesterday at 22:00: in the counted hours, not today
+
+	s := e.app.Stats()
+	if s.OutOfQuotaToday != 2 || s.CompletedToday != 1 || s.FailedToday != 1 || s.NoWorkToday != 0 {
+		t.Errorf("Stats() today = out of quota %d, completed %d, failed %d, no work %d; want 2, 1, 1, 0",
+			s.OutOfQuotaToday, s.CompletedToday, s.FailedToday, s.NoWorkToday)
+	}
+	want := make([]int, 12)
+	want[1], want[9], want[10] = 1, 1, 1 // 22:00 yesterday, 06:00 and 07:00 today
+	if !slices.Equal(s.Activity.OutOfQuota, want) {
+		t.Errorf("Activity.OutOfQuota = %v, want %v", s.Activity.OutOfQuota, want)
+	}
+	sum := func(xs []int) (n int) {
+		for _, x := range xs {
+			n += x
+		}
+		return n
+	}
+	if sum(s.Activity.Failed) != 1 || sum(s.Activity.NoWork) != 0 {
+		t.Errorf("Activity.Failed %v and NoWork %v, want one failure and no work: out of quota counts in neither",
+			s.Activity.Failed, s.Activity.NoWork)
+	}
+
+	add(domain.StatusOutOfQuota, 0)
+	if got := e.app.Stats(); got.OutOfQuotaToday != 3 || got.FailedToday != 1 {
+		t.Errorf("after one more runs out of quota, OutOfQuotaToday = %d and FailedToday = %d, want 3 and 1",
+			got.OutOfQuotaToday, got.FailedToday)
 	}
 }
 

@@ -689,15 +689,18 @@ func (r *run) attempts(ctx context.Context, start func(harness string) error) (d
 			rateRetries = 0
 			reason = domain.T("attempt_failover", "failover after {{reason}}", classParams(end.Class)...)
 		case domain.ActionNoAlternative:
+			// The last attempt's class decides: a chain that ends on quota is no failure, and only another ending fails.
+			status, sev := domain.StatusFailed, domain.SeverityError
 			if end.Class == domain.ClassQuotaExhausted {
 				r.quotaExhausted(ad, profile.Provider, end)
+				status, sev = r.quotaEnding(), domain.SeverityWarning
 			}
-			r.event(domain.Event{Type: domain.EventHarnessNoAlternative, Severity: domain.SeverityError,
+			r.event(domain.Event{Type: domain.EventHarnessNoAlternative, Severity: sev,
 				Payload: domain.ErrorPayload(map[string]any{"harness": profile.Provider, "reason": string(end.Class)},
 					end.Error)}.Says(domain.T("no_alternative_harness",
 				"{{harness}} cannot continue ({{reason}}) and no alternative harness is available",
 				append([]string{"harness", ad.Name()}, classParams(end.Class)...)...)))
-			return domain.StatusFailed, domain.T("no_alternative_harness_detail",
+			return status, domain.T("no_alternative_harness_detail",
 				"{{harness}} cannot continue ({{reason}}) and no alternative harness is available: {{detail}}",
 				append([]string{"harness", ad.Name()}, classParams(end.Class)...)...).Nest("detail", end.Error)
 		default:
@@ -722,6 +725,18 @@ func unavailableText(ad ports.HarnessAdapter, info ports.HarnessInfo) domain.Tex
 	}
 	return domain.T("harness_unavailable_readiness", "{{harness}} is unavailable ({{readiness}})", "harness", ad.Name(),
 		"readiness", info.Readiness)
+}
+
+// quotaEnding is the status of an execution whose harness chain ended on quota with no alternative: out_of_quota, or
+// needs_attention once the session reported a pull request, which the owner then takes on. A branch the session pushed
+// without reporting a pull request is not looked for: the work item's resumption carries that work on.
+func (r *run) quotaEnding() domain.ExecutionStatus {
+	r.a.mu.Lock()
+	defer r.a.mu.Unlock()
+	if r.x.PullRequestURL != "" {
+		return domain.StatusNeedsAttention
+	}
+	return domain.StatusOutOfQuota
 }
 
 func (r *run) quotaExhausted(ad ports.HarnessAdapter, harness string, end domain.AttemptEnd) {
@@ -1725,7 +1740,7 @@ func (a *App) finish(r *run, status domain.ExecutionStatus, reason domain.Text) 
 }
 
 // finish records the terminal state and its event. A work item the session selected and left without a result counts
-// toward its retry limit, unless the execution was cancelled.
+// toward its retry limit, unless the execution was cancelled or ran out of quota.
 func (r *run) finish(status domain.ExecutionStatus, reason domain.Text) {
 	a := r.a
 	now := a.now()
@@ -1737,7 +1752,8 @@ func (r *run) finish(status domain.ExecutionStatus, reason domain.Text) {
 	r.x.Status = status
 	r.x.EndedAt = &now
 	r.x.Changed()
-	if reason.Message != "" && (status == domain.StatusFailed || status == domain.StatusCancelled || status == domain.StatusNeedsAttention) {
+	if reason.Message != "" && (status == domain.StatusFailed || status == domain.StatusCancelled ||
+		status == domain.StatusNeedsAttention || status == domain.StatusOutOfQuota) {
 		reason.Message = trimTo(reason.Message, 2000)
 		r.x.SetError(reason)
 	}
@@ -1746,9 +1762,10 @@ func (r *run) finish(status domain.ExecutionStatus, reason domain.Text) {
 	}
 	r.x.SetStep(domain.Text{})
 	// Every item the session selected and left without a result counts as an operational failure, as an interruption
-	// does, whatever ended the execution, except the user's cancellation, which counts nothing against its items.
+	// does, whatever ended the execution, except the user's cancellation and a quota that ran out, which count nothing
+	// against its items: each stays in progress.
 	var unreported []string
-	if status != domain.StatusCancelled {
+	if status != domain.StatusCancelled && status != domain.StatusOutOfQuota {
 		for _, s := range r.selected {
 			if !slices.ContainsFunc(r.x.WorkItems, func(w domain.WorkItemResult) bool { return w.Key == s.key }) {
 				unreported = append(unreported, s.key)

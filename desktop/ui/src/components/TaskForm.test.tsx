@@ -705,6 +705,7 @@ describe("task form checkbox groups", () => {
         "Operational failure",
         "Cancellation",
         "Needs attention",
+        "Out of quota",
         "Draft PR created",
         "Draft PR updated",
         "Tests failed",

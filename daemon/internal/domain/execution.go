@@ -22,6 +22,7 @@ const (
 	StatusPublishing       ExecutionStatus = "publishing"
 	StatusCompleted        ExecutionStatus = "completed"
 	StatusNoWork           ExecutionStatus = "no_work"
+	StatusOutOfQuota       ExecutionStatus = "out_of_quota"
 	StatusFailed           ExecutionStatus = "failed"
 	StatusCancelled        ExecutionStatus = "cancelled"
 	StatusInterrupted      ExecutionStatus = "interrupted"
@@ -31,7 +32,8 @@ const (
 // IsTerminal reports whether no further transition is possible.
 func (s ExecutionStatus) IsTerminal() bool {
 	switch s {
-	case StatusCompleted, StatusNoWork, StatusFailed, StatusCancelled, StatusInterrupted, StatusNeedsAttention:
+	case StatusCompleted, StatusNoWork, StatusOutOfQuota, StatusFailed, StatusCancelled, StatusInterrupted,
+		StatusNeedsAttention:
 		return true
 	}
 	return false

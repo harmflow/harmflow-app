@@ -26,6 +26,7 @@ const (
 	EventExecutionCancelRequest  = "execution.cancel_requested"
 	EventExecutionCompleted      = "execution.completed"
 	EventExecutionNoWork         = "execution.no_work"
+	EventExecutionOutOfQuota     = "execution.out_of_quota"
 	EventExecutionFailed         = "execution.failed"
 	EventExecutionCancelled      = "execution.cancelled"
 	EventExecutionInterrupted    = "execution.interrupted"
@@ -131,6 +132,8 @@ func TerminalEventFor(s ExecutionStatus) string {
 		return EventExecutionCompleted
 	case StatusNoWork:
 		return EventExecutionNoWork
+	case StatusOutOfQuota:
+		return EventExecutionOutOfQuota
 	case StatusCancelled:
 		return EventExecutionCancelled
 	case StatusInterrupted:
