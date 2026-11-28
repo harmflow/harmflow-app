@@ -1493,17 +1493,23 @@ describe("unsaved changes", () => {
     expect(unsaved()).toBeNull();
   });
 
-  it("starts a GitHub task as the copy of the agent its template selects, with nothing unsaved", async () => {
+  it("starts a GitHub task as the copy of the user's agent a template of theirs selects, with nothing unsaved", async () => {
     const hash = "sha256:" + "c".repeat(64);
+    const mine: Template = {
+      ...template("triage-issues", "github", { "pt-BR": "Triar issues", "en-US": "Triage issues", "es-ES": "Clasificar issues" }),
+      source: "user",
+      path: "/t/triage-issues.yaml",
+    };
     patchStateForTests({
+      templates: [...templates, mine],
       catalog: {
         agents: [
           {
-            name: "hf-implementer",
+            name: "triager",
             kind: "agent",
-            source: "builtin",
+            source: "user",
             harnesses: ["claude-code"],
-            copy: { prompt: "You implement issues.", description: "Implements issues", modelHarnesses: [], skills: ["hf-queue"], omittedFields: [], hash },
+            copy: { prompt: "You triage issues.", description: "Triages issues", modelHarnesses: [], skills: ["labels"], omittedFields: [], hash },
           },
         ],
         skills: [],
@@ -1513,24 +1519,24 @@ describe("unsaved changes", () => {
     });
     // The daemon drafts the task as the agent's copy.
     daemon.answers.set(
-      "/templates/hf-github-issues/draft",
-      draft("implement-github-issues", "Implement GitHub issues", {
+      "/templates/triage-issues/draft",
+      draft("triage-issues", "Triage issues", {
         type: "github",
-        prompt: "You implement issues.",
-        origin: { agent: "hf-implementer", hash },
-        skills: ["hf-queue"],
+        prompt: "You triage issues.",
+        origin: { agent: "triager", hash },
+        skills: ["labels"],
         harness: claudeCode,
         github: { repositories: [{ baseBranch: "main" }] },
       }),
     );
     try {
       await launch();
-      await newTask("Implement GitHub issues");
-      expect(host!.querySelector<HTMLSelectElement>('select[aria-label="Agent"]')!.value).toBe("hf-implementer");
-      expect(host!.querySelector<HTMLTextAreaElement>(".input--prompt")!.value).toBe("You implement issues.");
+      await newTask("Triage issues");
+      expect(host!.querySelector<HTMLSelectElement>('select[aria-label="Agent"]')!.value).toBe("triager");
+      expect(host!.querySelector<HTMLTextAreaElement>(".input--prompt")!.value).toBe("You triage issues.");
       expect(unsaved()).toBeNull();
     } finally {
-      patchStateForTests({ catalog: undefined });
+      patchStateForTests({ catalog: undefined, templates });
     }
   });
 

@@ -2552,7 +2552,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Tools the built-in skills use. */
+            /** @description Tools a GitHub task's session uses. */
             200: {
                 headers: {
                     [name: string]: unknown;

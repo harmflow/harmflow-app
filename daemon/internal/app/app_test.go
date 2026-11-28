@@ -2839,8 +2839,8 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// harmflow-app#214: the attempt creates a work item's worktree directly under its workspace, as the built-in skills do,
-// commits a file there, and leaves another written by a shell command, which no adapter event reports, before its
+// harmflow-app#214: the attempt creates a work item's worktree directly under its workspace, as a GitHub task's session
+// does, commits a file there, and leaves another written by a shell command, which no adapter event reports, before its
 // quota ends. Before Codex starts, the first attempt's checkpoint lists both with their status, measured from the
 // commit the worktree was created from, and Codex's context names them. The file the worktree started with is not
 // listed.
