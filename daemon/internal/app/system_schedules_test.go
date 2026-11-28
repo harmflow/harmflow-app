@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,7 +131,7 @@ func TestSystemSchedules(t *testing.T) {
 // notification.
 func TestSystemSchedulesStayApartFromTasks(t *testing.T) {
 	e := newEnv(t, func(e *env) { e.systemJobs = &fakeSystemJobs{reading: systemJobsReading()} })
-	before := allPublished(e)
+	before := taskEvents(e)
 	if got := e.app.SystemSchedules(context.Background(), true); len(got.Entries) == 0 {
 		t.Fatal("SystemSchedules(true) listed nothing")
 	}
@@ -146,20 +147,23 @@ func TestSystemSchedulesStayApartFromTasks(t *testing.T) {
 	if n := len(e.app.Notifications(false)); n != 0 {
 		t.Errorf("Notifications() = %d, want none", n)
 	}
-	if after := allPublished(e); len(after) != len(before) {
-		t.Errorf("reading the system schedules published %d events, want none", len(after)-len(before))
+	if after := taskEvents(e); !slices.Equal(after, before) {
+		t.Errorf("reading the system schedules published %v, want no task or execution event", after[len(before):])
 	}
 }
 
-// allPublished lists the types of every event the daemon published since it started.
-func allPublished(e *env) []string {
+// taskEvents lists the types of the task.* and execution.* events the daemon published since it started. The others,
+// such as the harness detection's, come on the daemon's own time, whatever the test does.
+func taskEvents(e *env) []string {
 	ch, _, cancel := e.app.Subscribe(1)
 	defer cancel()
 	var out []string
 	for {
 		select {
 		case ev := <-ch:
-			out = append(out, ev.Type)
+			if strings.HasPrefix(ev.Type, "task.") || strings.HasPrefix(ev.Type, "execution.") {
+				out = append(out, ev.Type)
+			}
 		default:
 			return out
 		}
