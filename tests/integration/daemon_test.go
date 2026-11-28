@@ -1504,8 +1504,9 @@ func TestEnablingChangesTheFileAndRunsTheNextFiring(t *testing.T) {
 }
 
 // Disabling a task over the API while its execution runs lets that execution finish normally: it ends completed, its
-// session runs through its last message, and nothing cancels it. The task stays disabled, so a manual run is refused
-// and the execution that ran is its only one. The run is started by hand, so the test waits for no minute boundary.
+// session runs through its last message, and nothing cancels it. The task stays disabled, and a run by hand still
+// starts it, as it does an enabled one, and ends completed. The run is started by hand, so the test waits for no
+// minute boundary.
 func TestDisablingLetsTheRunningExecutionFinish(t *testing.T) {
 	t.Parallel()
 	d := startDaemon(t, t.TempDir())
@@ -1582,15 +1583,21 @@ func TestDisablingLetsTheRunningExecutionFinish(t *testing.T) {
 		t.Errorf("the execution's events are %v, want them to end at execution.completed, after its last message", types)
 	}
 
-	refused := d.call("POST", "/tasks/midway/run", nil, 409)
-	if e, _ := refused["error"].(map[string]any); e["code"] != "task_disabled" {
-		t.Errorf("POST /tasks/midway/run of the disabled task answered %v, want the error task_disabled", refused)
+	byHand := d.call("POST", "/tasks/midway/run", nil, 202)
+	again, _ := byHand["executionId"].(string)
+	if byHand["outcome"] != "started" || again == "" {
+		t.Fatalf("POST /tasks/midway/run of the disabled task answered %v, want started with an execution", byHand)
+	}
+	if x := d.waitStatus(again, "completed", "cancelled", "failed", "interrupted"); x["status"] != "completed" ||
+		x["trigger"] != "manual" {
+		t.Errorf("the run by hand of the disabled task, %s, ended %v with trigger %v; want completed, manual", again,
+			x["status"], x["trigger"])
 	}
 	if got := d.call("GET", "/tasks/midway", nil, 200); got["enabled"] != false {
 		t.Errorf("GET /tasks/midway reads enabled %v, want false", got["enabled"])
 	}
-	if runs := d.list("/executions?taskId=midway"); len(runs) != 1 || runs[0]["id"] != id {
-		t.Errorf("the disabled task's executions are %v, want only %s", runs, id)
+	if runs := d.list("/executions?taskId=midway"); len(runs) != 2 {
+		t.Errorf("the disabled task's executions are %v, want %s and %s", runs, id, again)
 	}
 }
 

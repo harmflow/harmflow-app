@@ -293,7 +293,6 @@ export const enUS = {
     base_revision_required: "baseRevision is required to update a task",
     task_changed_on_disk: "the task file changed since this edit started; reload it before saving",
     task_invalid: "the task fails validation",
-    task_disabled: "the task is disabled; enable it to run it",
     task_being_deleted: "the task is being deleted",
     daemon_stopping: "the daemon is stopping and accepts no new firing",
     daemon_starting: "the daemon is still starting: it is loading its state and recovering interrupted executions",

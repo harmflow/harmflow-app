@@ -32,14 +32,12 @@ type Error struct {
 func (e *Error) Error() string { return e.Message }
 
 // The codes of an Error, which the API answers with an HTTP status: a malformed request, a missing task or execution,
-// a conflict with the current state, a task that fails validation, a disabled task asked to run, and running executions
-// that a stop must confirm.
+// a conflict with the current state, a task that fails validation, and running executions that a stop must confirm.
 const (
 	CodeBadRequest        = "bad_request"
 	CodeNotFound          = "not_found"
 	CodeConflict          = "conflict"
 	CodeValidationFailed  = "validation_failed"
-	CodeTaskDisabled      = "task_disabled"
 	CodeExecutionsRunning = "executions_running"
 )
 
@@ -398,6 +396,7 @@ func (a *App) Start(ctx context.Context) error {
 	go a.schedulerLoop(ctx)
 	go a.watchLoop(ctx)
 	go a.maintenanceLoop(ctx)
+	a.dropWaitingOfDisabled()
 	a.startQueued()
 	a.started.Store(true)
 	return nil

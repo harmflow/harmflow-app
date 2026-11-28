@@ -4784,21 +4784,25 @@ func TestManualFiringsRecordedAcrossRestart(t *testing.T) {
 	}
 }
 
-// A run by hand the daemon refuses — of a disabled task, of one pending deletion, of a script task on a system it does
-// not declare — is no firing: the caller gets the refusal, and the history gains no record.
+// A run by hand the daemon refuses — of a task whose file fails validation, of one pending deletion, of a script task
+// on a system it does not declare — is no firing: the caller gets the refusal, and the history gains no record.
 func TestRefusedManualRunsRecordNoFiring(t *testing.T) {
 	e := newEnv(t)
-	e.create("off", "")
-	if _, err := e.app.SetEnabled(t.Context(), "off", false); err != nil {
+	e.create("broken", "")
+	view, _ := e.app.GetTask("broken")
+	invalid := strings.Replace(view.YAML, "type: general", "type: nope", 1)
+	if err := os.WriteFile(filepath.Join(e.paths.Tasks, "broken.yaml"), []byte(invalid), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.app.RunTask("off"); err == nil {
-		t.Error("RunTask(off) of a disabled task = nil error, want a refusal")
-	} else if ae, ok := err.(*Error); !ok || ae.Code != CodeTaskDisabled {
-		t.Errorf("RunTask(off) = %#v, want %s", err, CodeTaskDisabled)
+	e.app.scanTaskFiles(t.Context())
+	if _, err := e.app.RunTask("broken"); err == nil {
+		t.Error("RunTask(broken) of a task whose file fails validation = nil error, want a refusal")
+	} else if ae, ok := err.(*Error); !ok || ae.Code != CodeConflict || ae.Key != "task_file_invalid" ||
+		ae.Params["file"] != "broken.yaml" {
+		t.Errorf("RunTask(broken) = %#v, want %s task_file_invalid naming broken.yaml", err, CodeConflict)
 	}
-	if got := e.firings("off"); len(got) != 0 {
-		t.Errorf("off's history: %+v, want none", got)
+	if got := e.firings("broken"); len(got) != 0 {
+		t.Errorf("broken's history: %+v, want none", got)
 	}
 
 	e.create("going", "")
@@ -5344,7 +5348,8 @@ func TestInvalidEditWhileRunning(t *testing.T) {
 	}
 }
 
-// Disabling lets the execution finish; deleting waits for it; records stay.
+// Disabling lets the execution finish; a run by hand of the disabled task waits for it, as one of an enabled task does,
+// and deleting the task drops that run and waits for the execution; records stay.
 func TestDisableAndDeleteWhileRunning(t *testing.T) {
 	e := newEnv(t)
 	e.create("going", "")
@@ -5354,8 +5359,9 @@ func TestDisableAndDeleteWhileRunning(t *testing.T) {
 	if _, err := e.app.SetEnabled(t.Context(), "going", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.app.RunTask("going"); err == nil {
-		t.Error("a disabled task ran")
+	queued, err := e.app.RunTask("going")
+	if err != nil || queued.Outcome != "queued" || queued.ExecutionID == "" {
+		t.Fatalf("RunTask(going) of the disabled, running task = %+v, %v; want queued", queued, err)
 	}
 	pending, err := e.app.DeleteTask("going")
 	if err != nil || !pending {
@@ -5375,8 +5381,75 @@ func TestDisableAndDeleteWhileRunning(t *testing.T) {
 	if _, err := e.app.GetTask("going"); err == nil {
 		t.Error("the task was not deleted after its execution")
 	}
-	if len(e.executions("going")) != 1 {
-		t.Error("the execution record was lost")
+	if n := len(e.executions("going")); n != 2 {
+		t.Errorf("the task has %d execution records, want 2: the one that ran and the run its deletion dropped", n)
+	}
+	if x, err := e.app.GetExecution(queued.ExecutionID); err != nil || x.Status != domain.StatusCancelled ||
+		x.ErrorKey != "task_being_deleted" {
+		t.Errorf("GetExecution(%s) = %s %q, %v; want cancelled by task_being_deleted", queued.ExecutionID, x.Status,
+			x.ErrorKey, err)
+	}
+}
+
+// A disabled task runs by hand as an enabled one does: the run starts and is recorded as a manual firing, a second run
+// while it goes on waits for it and then starts too, and the schedule still never fires the task.
+func TestDisabledTaskRunsByHand(t *testing.T) {
+	e := newEnv(t)
+	gates := t.TempDir()
+	e.claude.setScript(func(req ports.RunRequest) string {
+		return fmt.Sprintf("while [ ! -e %s ]; do sleep 0.05; done; echo 'END ok'", filepath.Join(gates, req.ExecutionID))
+	})
+	e.create("off", "  schedule:\n    interval: 30m\n")
+	if _, err := e.app.SetEnabled(t.Context(), "off", false); err != nil {
+		t.Fatal(err)
+	}
+	open := func(id string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(gates, id), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first, err := e.app.RunTask("off")
+	if err != nil || first.Outcome != "started" {
+		t.Fatalf("RunTask(off) of a disabled task = %+v, %v; want started", first, err)
+	}
+	e.wait(first.ExecutionID, domain.StatusRunning)
+	second, err := e.app.RunTask("off")
+	if err != nil || second.Outcome != "queued" {
+		t.Fatalf("RunTask(off) while its run goes on = %+v, %v; want queued", second, err)
+	}
+	open(first.ExecutionID)
+	if x := e.wait(first.ExecutionID, domain.StatusCompleted); x.Trigger != domain.TriggerManual {
+		t.Errorf("the first run's trigger is %s, want %s", x.Trigger, domain.TriggerManual)
+	}
+	// The waiting run is the user's, so the task being disabled does not drop it.
+	e.wait(second.ExecutionID, domain.StatusRunning)
+	open(second.ExecutionID)
+	if x := e.wait(second.ExecutionID, domain.StatusCompleted); x.Trigger != domain.TriggerManual {
+		t.Errorf("the second run's trigger is %s, want %s", x.Trigger, domain.TriggerManual)
+	}
+	e.idle("off")
+	got := e.firings("off")
+	if len(got) != 2 || got[0].Trigger != domain.TriggerManual || got[0].Outcome != "started" ||
+		got[0].ExecutionID != first.ExecutionID || got[1].Trigger != domain.TriggerManual || got[1].Outcome != "queued" ||
+		got[1].ExecutionID != second.ExecutionID {
+		t.Errorf("off's history: %+v, want the manual run started as %s, then the one queued as %s", got,
+			first.ExecutionID, second.ExecutionID)
+	}
+	if v, _ := e.app.GetTask("off"); v.Enabled {
+		t.Error("the task reads enabled after its runs by hand, want disabled")
+	}
+
+	// The schedule's firing that comes due while the task is disabled is skipped, as before.
+	e.clock.Advance(31 * time.Minute)
+	e.app.Tick()
+	if last := e.lastFiring("off"); last.Trigger != domain.TriggerSchedule || last.Outcome != "skipped" ||
+		last.ReasonKey != "task_was_disabled" {
+		t.Errorf("off's last firing after its schedule came due: %+v, want skipped by task_was_disabled", last)
+	}
+	if n := len(e.executions("off")); n != 2 {
+		t.Errorf("off has %d executions, want only its 2 runs by hand", n)
 	}
 }
 

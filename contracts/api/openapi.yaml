@@ -806,6 +806,10 @@ paths:
       tags: [tasks]
       operationId: runTask
       summary: Manual trigger
+      description: >-
+        Runs the task as its schedule would, whether it is enabled or disabled: being disabled only keeps the schedule
+        from firing. A task whose file fails validation, one pending deletion, and a script task on a system it does
+        not declare are refused with a conflict, as is any run while the daemon stops.
       responses:
         "202":
           description: The execution was created, or the firing waits or was coalesced or skipped.
@@ -1291,7 +1295,6 @@ components:
         - base_revision_required
         - task_changed_on_disk
         - task_invalid
-        - task_disabled
         - task_being_deleted
         - daemon_stopping
         - daemon_starting
@@ -1606,7 +1609,7 @@ components:
           properties:
             code:
               type: string
-              enum: [bad_request, unauthorized, forbidden, not_found, conflict, validation_failed, task_disabled, executions_running, internal]
+              enum: [bad_request, unauthorized, forbidden, not_found, conflict, validation_failed, executions_running, internal]
             message: { type: string, description: The en-US text. }
             messageKey: { $ref: "#/components/schemas/MessageKey" }
             params: { $ref: "#/components/schemas/MessageParams" }

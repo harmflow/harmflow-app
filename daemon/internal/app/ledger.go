@@ -310,8 +310,8 @@ func (a *App) repairLedger() {
 // item its session selected counts an operational failure, so a later cycle resumes or retries it — the item its record
 // names, and every other one its log's selections name (otherSelections) — unless the ledger already took the
 // execution's result for it. First it ends the harness that each one's running attempt left, and what that harness
-// started, which the daemon's end does not reach. Waiting firings stay queued; startQueued then drops each one whose
-// task was disabled or deleted while the daemon was down.
+// started, which the daemon's end does not reach. Waiting firings stay queued; the start then drops each one whose
+// task was disabled or deleted while the daemon was down (dropWaitingOfDisabled, startQueued).
 //
 // It reads the summary of each execution from the index of the records, and the whole record only of an execution
 // that has not ended, or of one saved at an older schema: such a record was saved before the agent's text was redacted

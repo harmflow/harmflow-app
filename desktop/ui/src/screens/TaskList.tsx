@@ -515,7 +515,8 @@ export function TaskList({ onView, onOpenExecution }: { onView: (v: TaskView) =>
               </div>
               <div className="task-row__actions">
                 <Toggle checked={task.enabled} onChange={(on) => void toggle(task, on)} label={task.enabled ? t("common.enabled") : t("common.disabled")} />
-                <Button size="sm" icon="play" disabled={!task.enabled} onClick={() => void run(task)}>
+                {/* A disabled task runs by hand as an enabled one does; a task whose file fails validation runs never. */}
+                <Button size="sm" icon="play" disabled={task.invalid} onClick={() => void run(task)}>
                   {t("common.runNow")}
                 </Button>
                 <IconButton icon="pencil" label={t("common.edit")} onClick={() => onView({ kind: "edit", id: task.id })} />

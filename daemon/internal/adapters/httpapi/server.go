@@ -352,7 +352,7 @@ func fail(w http.ResponseWriter, err error) {
 	if errors.As(err, &ae) {
 		status := map[string]int{
 			app.CodeBadRequest: 400, app.CodeNotFound: 404, app.CodeConflict: 409, app.CodeValidationFailed: 422,
-			app.CodeTaskDisabled: 409, app.CodeExecutionsRunning: 409,
+			app.CodeExecutionsRunning: 409,
 		}[ae.Code]
 		if status == 0 {
 			status = 400
