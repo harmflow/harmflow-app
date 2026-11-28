@@ -361,8 +361,9 @@ type FiringResult struct {
 	policy string
 }
 
-// RunTask is the manual trigger. A run it starts, queues, coalesces, or skips is recorded in the task's firing
-// history; a run it refuses is not.
+// RunTask is the manual trigger. It runs a disabled task as it runs an enabled one, since being disabled only keeps
+// the schedule from firing. A run it starts, queues, coalesces, or skips is recorded in the task's firing history; a
+// run it refuses is not.
 func (a *App) RunTask(id string) (FiringResult, error) {
 	asked := a.now()
 	e, err := a.entry(id)
@@ -370,7 +371,8 @@ func (a *App) RunTask(id string) (FiringResult, error) {
 		return FiringResult{}, err
 	}
 	a.mu.Lock()
-	enabled := e.doc.IsEnabled() && e.invalid == nil
+	invalid := e.invalid != nil
+	file := e.file
 	pending := e.deletePending
 	accepting := a.acceptingLocked()
 	a.mu.Unlock()
@@ -378,8 +380,9 @@ func (a *App) RunTask(id string) (FiringResult, error) {
 		return FiringResult{}, newError(CodeConflict,
 			domain.T("daemon_stopping", "the daemon is stopping and accepts no new firing"))
 	}
-	if !enabled {
-		return FiringResult{}, newError(CodeTaskDisabled, domain.T("task_disabled", "the task is disabled; enable it to run it"))
+	if invalid {
+		return FiringResult{}, newError(CodeConflict,
+			domain.T("task_file_invalid", "the task file {{file}} fails validation", "file", taskFileName(file)))
 	}
 	if pending {
 		return FiringResult{}, newError(CodeConflict, domain.T("task_being_deleted", "the task is being deleted"))
@@ -493,8 +496,10 @@ func (a *App) claimLocked(taskID string) *runHandle {
 }
 
 // startQueued starts the waiting firing of each task that is free, with the definition current now. A firing
-// whose task is disabled or gone never starts: it is dropped, however the change arrived, even while the daemon was
-// down.
+// whose task is gone never starts, nor does a scheduled firing whose task is disabled: it is dropped, however the
+// change arrived. A firing the user asked for by hand still starts on a disabled task, as the manual trigger runs one;
+// disabling the task drops the firing that waited before it, and so does the start, for a task disabled while the
+// daemon was down (dropWaitingOfDisabled).
 func (a *App) startQueued() {
 	a.mu.Lock()
 	var start []*domain.Execution
@@ -517,7 +522,7 @@ func (a *App) startQueued() {
 			case e == nil:
 				drops = append(drops, a.dropQueuedLocked(x.TaskID, domain.T("task_file_removed", "the task file was removed"))...)
 			case e.deletePending: // the task goes as its execution ends; its deletion already dropped the firing
-			case !e.doc.IsEnabled():
+			case !e.doc.IsEnabled() && x.Trigger != domain.TriggerManual:
 				drops = append(drops, a.dropQueuedLocked(x.TaskID, domain.T("task_was_disabled", "the task was disabled"))...)
 			default:
 				start = append(start, x)
@@ -530,6 +535,21 @@ func (a *App) startQueued() {
 	for i, x := range start {
 		a.launch(x, handles[i])
 	}
+}
+
+// dropWaitingOfDisabled cancels, as the daemon starts, every waiting firing of a task that is disabled, a firing asked
+// for by hand included: the daemon cannot tell whether the task was disabled while it was down, after the firing began
+// to wait, and a disable drops the firings that wait.
+func (a *App) dropWaitingOfDisabled() {
+	a.mu.Lock()
+	var drops []droppedFiring
+	for _, id := range sortedKeys(a.tasks) {
+		if e := a.tasks[id]; !e.deletePending && !e.doc.IsEnabled() {
+			drops = append(drops, a.dropQueuedLocked(id, domain.T("task_was_disabled", "the task was disabled"))...)
+		}
+	}
+	a.mu.Unlock()
+	a.announceDropped(drops)
 }
 
 // droppedFiring is a waiting firing cancelled under a.mu, to save and announce once a.mu is released.

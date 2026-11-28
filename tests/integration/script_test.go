@@ -136,8 +136,19 @@ func TestScriptTaskOverTheAPI(t *testing.T) {
 	if imported["enabled"] != false {
 		t.Errorf("an imported script task is enabled: %v", imported)
 	}
-	if s, _ := d.request("POST", "/tasks/imported/run", nil, nil); s < 400 {
-		t.Errorf("an imported script task ran before it was enabled: %d", s)
+	// Disabled only keeps its schedule from firing: a run by hand starts it, though it was never enabled.
+	byHand := d.call("POST", "/tasks/imported/run", nil, 202)
+	id, _ = byHand["executionId"].(string)
+	if byHand["outcome"] != "started" || id == "" {
+		t.Fatalf("POST /tasks/imported/run of the never-enabled task answered %v, want started with an execution", byHand)
+	}
+	if x := d.waitStatus(id, "completed", "cancelled", "failed", "interrupted"); x["status"] != "completed" ||
+		x["trigger"] != "manual" {
+		t.Errorf("the run by hand of the imported task, %s, ended %v with trigger %v; want completed, manual", id,
+			x["status"], x["trigger"])
+	}
+	if got := d.call("GET", "/tasks/imported", nil, 200); got["enabled"] != false {
+		t.Errorf("GET /tasks/imported reads enabled %v, want false", got["enabled"])
 	}
 }
 

@@ -1275,7 +1275,8 @@ func TestMissingInterpreterWarnsAndFails(t *testing.T) {
 	}
 }
 
-// An imported script task is saved disabled, whatever its file says, also over an existing task.
+// An imported script task is saved disabled, whatever its file says, also over an existing task. Never enabled, it
+// still runs by hand, as any disabled task does, and stays disabled.
 func TestImportedScriptTaskIsDisabled(t *testing.T) {
 	e := newEnv(t)
 	yaml := scriptYAML("imported", "  enabled: true\n  script:\n    command: [/bin/echo, hi]\n")
@@ -1288,8 +1289,11 @@ func TestImportedScriptTaskIsDisabled(t *testing.T) {
 			"script_imported_disabled") {
 			t.Errorf("overwrite %v: enabled %v, yaml %q", overwrite, v.Enabled, v.YAML)
 		}
-		if _, err := e.app.RunTask("imported"); err == nil {
-			t.Error("an imported script task ran before it was enabled")
+		if x := e.runScript("imported", domain.StatusCompleted); x.Trigger != domain.TriggerManual {
+			t.Errorf("overwrite %v: the run by hand has trigger %s, want %s", overwrite, x.Trigger, domain.TriggerManual)
+		}
+		if v, _ := e.app.GetTask("imported"); v.Enabled {
+			t.Errorf("overwrite %v: the imported task reads enabled after its run by hand, want disabled", overwrite)
 		}
 	}
 	// Any other type keeps its enabled state on import.

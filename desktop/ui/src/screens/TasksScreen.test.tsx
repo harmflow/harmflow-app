@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Drives the Tasks screen's commands on a task against a stand-in for the daemon's local API: each one sends its
 // request, and the screen shows the answer. What the daemon does with each request is itest › TestTaskLifecycle's,
-// and app › TestDuplicate's and TestDisableAndDeleteWhileRunning's. After the task's file changes outside HarmFlow, the
+// and app › TestDuplicate's, TestDisableAndDeleteWhileRunning's, and TestDisabledTaskRunsByHand's. After the task's file changes outside HarmFlow, the
 // list and the editor opened next show the file's definition, its YAML tab the file's text byte for byte
 // (harmflow-app#461), and a save builds on its revision (harmflow-app#304):
 // that the daemon answers with the file as it is then is itest › TestTaskLifecycle's and TestFormDocumentIsTheFile's,
@@ -226,7 +226,8 @@ describe("the Tasks screen's toggle", () => {
     expect(toggle("standup").checked).toBe(false);
     expect(toggleLabel("standup")).toBe("Disabled");
     expect(row("standup")!.className).toContain("task-row--disabled");
-    expect(button("standup", "Run now").disabled).toBe(true);
+    // A disabled task still runs by hand.
+    expect(button("standup", "Run now").disabled).toBe(false);
     expect(row("standup")!.textContent).not.toContain("Next firing");
 
     daemon.requests.length = 0;
@@ -305,6 +306,42 @@ describe("the Tasks screen's toggle", () => {
     expect(toasts()).toEqual([{ tone: "danger", text: "/spec/schedule: the schedule sets both cron and interval" }]);
     expect(toggle("standup").checked).toBe(false);
     expect(toggleLabel("standup")).toBe("Disabled");
+    expect(button("standup", "Run now").disabled).toBe(false);
+  });
+});
+
+// harmflow-app#1168: Run now is enabled for every task, enabled or disabled, and runs a disabled one as it runs an
+// enabled one. That the daemon starts the run is app › TestDisabledTaskRunsByHand's and
+// script › TestImportedScriptTaskIsDisabled's.
+describe("the Tasks screen's Run now on a disabled task", () => {
+  const imported: TaskSummary = {
+    id: "audit",
+    name: "Audit",
+    type: "script",
+    enabled: false,
+    revision: "r1",
+    harness: "",
+    warnings: [],
+  };
+
+  it.each([
+    ["a disabled task", { ...standup, enabled: false }],
+    ["an imported script task never enabled", imported],
+  ])("runs %s by hand and opens its execution", async (_, task) => {
+    answer("POST", `/tasks/${task.id}/run`, { outcome: "started", executionId: "exec-1" }, 202);
+    await open([task]);
+    expect(toggleLabel(task.id)).toBe("Disabled");
+    expect(button(task.id, "Run now").disabled).toBe(false);
+
+    await click(button(task.id, "Run now"));
+    expect(daemon.requests[0]).toEqual(req("POST", `/tasks/${task.id}/run`));
+    expect(daemon.requests.filter((r) => r.path.endsWith("/run"))).toHaveLength(1);
+    expect(toasts()).toEqual([{ tone: "success", text: i18n.t("tasks.runStarted") }]);
+    expect(onOpenExecution.mock.calls).toEqual([["exec-1"]]);
+  });
+
+  it("keeps Run now off for a task whose file fails validation", async () => {
+    await open([{ ...standup, enabled: false, invalid: true }]);
     expect(button("standup", "Run now").disabled).toBe(true);
   });
 });

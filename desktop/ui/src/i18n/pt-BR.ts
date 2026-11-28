@@ -293,7 +293,6 @@ export const ptBR: Resources = {
     base_revision_required: "baseRevision é obrigatório para atualizar uma tarefa",
     task_changed_on_disk: "o arquivo da tarefa mudou desde que esta edição começou; recarregue-o antes de salvar",
     task_invalid: "a tarefa não passa na validação",
-    task_disabled: "a tarefa está desativada; ative-a para executá-la",
     task_being_deleted: "a tarefa está sendo excluída",
     daemon_stopping: "o daemon está parando e não aceita novos disparos",
     daemon_starting: "o daemon ainda está iniciando: está carregando seu estado e recuperando as execuções interrompidas",

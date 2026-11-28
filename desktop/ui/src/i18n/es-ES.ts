@@ -293,7 +293,6 @@ export const esES: Resources = {
     base_revision_required: "baseRevision es obligatorio para actualizar una tarea",
     task_changed_on_disk: "el archivo de la tarea cambió desde que empezó esta edición; recárgalo antes de guardar",
     task_invalid: "la tarea no supera la validación",
-    task_disabled: "la tarea está desactivada; actívala para ejecutarla",
     task_being_deleted: "la tarea se está eliminando",
     daemon_stopping: "el daemon se está deteniendo y no acepta nuevos disparos",
     daemon_starting: "el daemon aún se está iniciando: está cargando su estado y recuperando las ejecuciones interrumpidas",
