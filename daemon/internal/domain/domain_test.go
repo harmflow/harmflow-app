@@ -190,6 +190,12 @@ func TestLifecycleTransitions(t *testing.T) {
 	if !StatusNoWork.IsTerminal() || StatusQueued.IsActive() || !StatusSwitchingHarness.IsActive() {
 		t.Error("state predicates wrong")
 	}
+	if !StatusOutOfQuota.IsTerminal() || StatusOutOfQuota.CanTransition(StatusFailed) == nil {
+		t.Error("out_of_quota is not a final state")
+	}
+	if got := TerminalEventFor(StatusOutOfQuota); got != EventExecutionOutOfQuota {
+		t.Errorf("TerminalEventFor(%s) = %s, want %s", StatusOutOfQuota, got, EventExecutionOutOfQuota)
+	}
 }
 
 // A record of schema 1 kept the configured model and effort as the used ones, so they read as configured and the used

@@ -2131,10 +2131,10 @@ func TestQuotaFailover(t *testing.T) {
 	if got := e.codex.prompts[len(e.codex.prompts)-1]; got != "Do the work of failover." {
 		t.Errorf("prompt %q", got)
 	}
-	// With the switch used up, a second quota has no alternative and the execution fails explicitly.
+	// With the switch used up, a second quota has no alternative and the execution ends out of quota, not failed.
 	e.codex.setScript(func(ports.RunRequest) string { return "echo 'END quota'" })
 	r, _ = e.app.RunTask("failover")
-	x = e.wait(r.ExecutionID, domain.StatusFailed)
+	x = e.wait(r.ExecutionID, domain.StatusOutOfQuota)
 	if !strings.Contains(x.ErrorMessage, "no alternative") {
 		t.Errorf("error %q", x.ErrorMessage)
 	}
@@ -5091,7 +5091,7 @@ func TestEditWhileRunningKeepsTheStartingDefinition(t *testing.T) {
 
 	e.idle("late")
 	next, _ := e.app.RunTask("late")
-	y := e.wait(next.ExecutionID, domain.StatusFailed)
+	y := e.wait(next.ExecutionID, domain.StatusOutOfQuota)
 	if y.ErrorKey != "no_alternative_harness_detail" || len(y.Attempts) != 1 ||
 		y.Attempts[0].Prompt != "Do the edited work of late." || y.DefinitionRevision != after.Revision {
 		t.Errorf("the next execution did not run the edit: %s (%s), revision %s, attempts %+v", y.Status, y.ErrorKey,
@@ -5253,10 +5253,10 @@ func TestEditWhileRunningKeepsTheStartingHarnessSwitches(t *testing.T) {
 
 	e.idle("switching")
 	next, _ := e.app.RunTask("switching")
-	y := e.wait(next.ExecutionID, domain.StatusFailed, domain.StatusCompleted)
-	if y.Status != domain.StatusFailed || y.ErrorKey != "no_alternative_harness_detail" || len(y.Attempts) != 1 ||
+	y := e.wait(next.ExecutionID, domain.StatusOutOfQuota, domain.StatusCompleted)
+	if y.Status != domain.StatusOutOfQuota || y.ErrorKey != "no_alternative_harness_detail" || len(y.Attempts) != 1 ||
 		y.Attempts[0].Outcome != domain.AttemptQuotaExhausted || y.HarnessSwitches != 0 || y.DefinitionRevision != after {
-		t.Errorf("the next execution is %s (%s) after attempts %+v and %d switches on revision %s, want failed with "+
+		t.Errorf("the next execution is %s (%s) after attempts %+v and %d switches on revision %s, want out_of_quota with "+
 			"no_alternative_harness_detail after Claude Code's quota and none on %s, the edit", y.Status, y.ErrorKey,
 			y.Attempts, y.HarnessSwitches, y.DefinitionRevision, after)
 	}

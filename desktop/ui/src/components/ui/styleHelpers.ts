@@ -28,6 +28,7 @@ export function statusTone(status: ExecutionStatus | "scheduled"): Tone {
       return "warning";
     case "cancelled":
     case "no_work":
+    case "out_of_quota":
     default:
       return "neutral";
   }
@@ -50,6 +51,8 @@ export function statusIcon(status: ExecutionStatus | "scheduled"): IconName {
       return "clock";
     case "no_work":
       return "circle";
+    case "out_of_quota":
+      return "power";
     case "switching_harness":
       return "switch";
     default:

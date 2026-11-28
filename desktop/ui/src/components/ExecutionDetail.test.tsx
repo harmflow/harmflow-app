@@ -975,7 +975,7 @@ describe("observe and cancel, no conversation", () => {
     }
   });
 
-  it.each(["completed", "no_work", "failed", "cancelled", "interrupted", "needs_attention"] as const)(
+  it.each(["completed", "no_work", "out_of_quota", "failed", "cancelled", "interrupted", "needs_attention"] as const)(
     "shows no Cancel on a %s execution, and sends only reads",
     async (status) => {
       const id = `exec-ended-${status}`;

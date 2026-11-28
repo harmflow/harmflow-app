@@ -831,7 +831,8 @@ describe("the Daemon section's Stop daemon control", () => {
     completedToday: 0,
     failedToday: 0,
     noWorkToday: 0,
-    activity: { running: [], queued: [], completed: [], failed: [], noWork: [] },
+    outOfQuotaToday: 0,
+    activity: { running: [], queued: [], completed: [], failed: [], noWork: [], outOfQuota: [] },
   });
   const stopButton = () => [...host!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Stop daemon")!;
 

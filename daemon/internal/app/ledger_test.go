@@ -359,6 +359,20 @@ func TestCancelledSelectionCountsNoFailure(t *testing.T) {
 	}
 }
 
+// A quota that ran out counts nothing against the items its session selected and left without a result, which stay in
+// progress, as after a cancellation.
+func TestOutOfQuotaSelectionCountsNoFailure(t *testing.T) {
+	e := newEnv(t)
+	e.create("spent", "")
+	runTask(e, "spent", domain.StatusOutOfQuota, selectTwo(e.app.d.Paths.Logs)+"echo 'END quota'")
+
+	for _, key := range []string{"o/r#1", "o/r#2"} {
+		if w := ledgerItem(e, "spent", key); w == nil || w.Status != domain.WorkItemInProgress || w.Failures != 0 {
+			t.Errorf("%s, selected by an execution that ran out of quota: %+v; want in progress, with no failure", key, w)
+		}
+	}
+}
+
 // harmflow-app#312 and #440: an ignored report loses its work items' results, so the execution needs attention, with
 // the reason it was ignored, and every item its session selected counts a failure. harmflow-app#506: a report that
 // breaks its schema is ignored with a reason and a warning that both name the schema error, the field the validator

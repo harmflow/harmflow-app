@@ -327,6 +327,29 @@ describe("an execution that found no work", () => {
   });
 });
 
+describe("an execution that ran out of quota", () => {
+  it("shows its row with the Out of quota chip in the neutral tone, apart from a failed one's, and the Status filter offers it", async () => {
+    const spent: ExecutionSummary = { ...other, id: "exec-out-of-quota", status: "out_of_quota" };
+    const failed: ExecutionSummary = { ...aged, id: "exec-failed", status: "failed", pullRequestUrl: undefined, testsStatus: undefined };
+    daemon.executions = [spent, failed];
+    await open();
+    expect(rows()).toHaveLength(2);
+
+    const status = (id: string) => {
+      const chip = cell(rowOf(id)!, 1).querySelector(".chip")!;
+      return { label: cell(rowOf(id)!, 1).textContent, tones: [...chip.classList].filter((c) => /^chip--(neutral|success|danger|warning|blue|magenta)$/.test(c)) };
+    };
+    expect(status(spent.id)).toEqual({ label: "Out of quota", tones: ["chip--neutral"] });
+    expect(status(failed.id)).toEqual({ label: "Failed", tones: ["chip--danger"] });
+
+    const option = host!.querySelector<HTMLOptionElement>(`select[aria-label="Status"] option[value="out_of_quota"]`);
+    expect(option?.textContent).toBe("Out of quota");
+    daemon.requests.length = 0;
+    await choose("Status", "out_of_quota");
+    expect(daemon.requests).toContain("GET /executions?status=out_of_quota&limit=50");
+  });
+});
+
 describe("an execution that opened a draft with failing tests", () => {
   it("shows its row as Completed, with the Tests failed and PR chips, apart from a failed one's with neither", async () => {
     const draft: ExecutionSummary = { ...aged, id: "exec-draft-failing", testsStatus: "failed" };

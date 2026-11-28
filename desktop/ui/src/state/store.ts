@@ -226,7 +226,7 @@ export const actions = {
         part("active", api.executions({ active: true, limit: 50 })),
         part(
           "recent",
-          api.executions({ limit: 12, status: "completed,no_work,failed,cancelled,interrupted,needs_attention" }),
+          api.executions({ limit: 12, status: "completed,no_work,out_of_quota,failed,cancelled,interrupted,needs_attention" }),
         ),
         part("queue", api.queue()),
         part("stats", api.stats()),

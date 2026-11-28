@@ -15,6 +15,7 @@ import { HarnessInventory } from "../components/Harnesses";
 import { Icon } from "../components/Icon";
 import { ValidationPanel } from "../components/TaskEditor";
 import { TaskForm } from "../components/TaskForm";
+import { statusIcon } from "../components/ui/styleHelpers";
 import i18n, { resources } from "../i18n";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { SHORTCUT_GROUPS, shortcutsByGroup } from "../lib/shortcuts";
@@ -189,7 +190,8 @@ beforeAll(async () => {
       completedToday: 12,
       failedToday: 1,
       noWorkToday: 2,
-      activity: { running: [1, 2, 3], queued: [0, 1], completed: [3, 4], failed: [0, 1], noWork: [1, 1] },
+      outOfQuotaToday: 3,
+      activity: { running: [1, 2, 3], queued: [0, 1], completed: [3, 4], failed: [0, 1], noWork: [1, 1], outOfQuota: [2, 1] },
     },
     system: { cpuPercent: 12, memoryUsedBytes: 2.1e9, memoryTotalBytes: 16e9, diskUsedBytes: 48e9, diskTotalBytes: 500e9 },
     queue: {
@@ -229,7 +231,7 @@ describe("screens", () => {
     expect(html).not.toContain("Issue past its limits");
   });
 
-  it("shows the No work card after Failed today, with today's count, on the Overview and the Executions screen", () => {
+  it("shows the No work card after Failed today, and the Out of quota card after it, with today's counts, on the Overview and the Executions screen", () => {
     const screens = [
       renderToString(<OverviewScreen onOpenExecution={() => {}} onNewTask={() => {}} onOpenTask={() => {}} />),
       renderToString(<ExecutionsScreen selectedId={null} onSelect={() => {}} onGoToTasks={() => {}} onSeeHistory={() => {}} />),
@@ -244,21 +246,44 @@ describe("screens", () => {
         i18n.t("counters.completedToday"),
         i18n.t("counters.failedToday"),
         i18n.t("counters.noWorkToday"),
+        i18n.t("counters.outOfQuotaToday"),
       ]);
       const noWork = cards[4];
       expect(noWork.querySelector(".counter__value")!.textContent).toBe("2");
       expect(noWork.className).toBe("counter counter--violet");
-      // Its tone is one no other card uses.
-      expect(cards.slice(0, 4).filter((c) => c.classList.contains("counter--violet"))).toHaveLength(0);
+      const outOfQuota = cards[5];
+      expect(outOfQuota.querySelector(".counter__value")!.textContent).toBe("3");
+      expect(outOfQuota.className).toBe("counter counter--neutral");
+      // Each tone is one no other card uses.
+      expect(cards.filter((c) => c.classList.contains("counter--violet"))).toHaveLength(1);
+      expect(cards.filter((c) => c.classList.contains("counter--neutral"))).toHaveLength(1);
+      // Out of quota counts apart: Failed today keeps its own count.
+      expect(cards[3].querySelector(".counter__value")!.textContent).toBe("1");
     }
   });
 
-  it("names the No work card in every language the app ships", () => {
+  it("names the No work and the Out of quota cards in every language the app ships", () => {
     const labels = Object.entries(resources).map(([lang, bundle]) => [lang, bundle.translation.counters.noWorkToday]);
     expect(labels).toEqual([
       ["en-US", "No work today"],
       ["pt-BR", "Sem trabalho hoje"],
       ["es-ES", "Sin trabajo hoy"],
+    ]);
+    const quota = Object.entries(resources).map(([lang, bundle]) => [lang, bundle.translation.counters.outOfQuotaToday]);
+    expect(quota).toEqual([
+      ["en-US", "Out of quota today"],
+      ["pt-BR", "Sem cota hoje"],
+      ["es-ES", "Sin cuota hoy"],
+    ]);
+  });
+
+  it("gives the out_of_quota status a mark and a label in every language the app ships", () => {
+    expect(statusIcon("out_of_quota")).toBe("power");
+    const labels = Object.entries(resources).map(([lang, bundle]) => [lang, bundle.translation.status.out_of_quota]);
+    expect(labels).toEqual([
+      ["en-US", "Out of quota"],
+      ["pt-BR", "Sem cota"],
+      ["es-ES", "Sin cuota"],
     ]);
   });
 
@@ -539,6 +564,45 @@ describe("an execution that found no work", () => {
   });
 });
 
+// An execution that ran out of quota is no failure either: the recent history marks it Out of quota, in the neutral
+// tone and with its own icon, and the Overview leaves it out of what needs attention.
+describe("an execution that ran out of quota", () => {
+  const spent: ExecutionSummary = { ...finished, id: "exec-out-of-quota", taskName: "Triage new issues", status: "out_of_quota", workItem: undefined, pullRequestUrl: undefined, testsStatus: undefined };
+  const failed: ExecutionSummary = { ...finished, id: "exec-failed", taskName: "Write release notes", status: "failed", workItem: undefined, pullRequestUrl: undefined, testsStatus: undefined };
+
+  async function show(node: ReactNode) {
+    const { recent } = getState();
+    await i18n.changeLanguage("en-US");
+    patchStateForTests({ recent: [spent, failed] });
+    try {
+      const host = document.createElement("div");
+      host.innerHTML = renderToString(node);
+      return host;
+    } finally {
+      patchStateForTests({ recent });
+      await i18n.changeLanguage("pt-BR");
+    }
+  }
+
+  it("marks it Out of quota in the recent history, in the neutral tone, apart from a failed one", async () => {
+    const host = await show(<ExecutionsScreen selectedId={null} onSelect={() => {}} onGoToTasks={() => {}} onSeeHistory={() => {}} />);
+    const row = historyRows(host).find((r) => rowTitle(r) === spent.taskName)!;
+    const m = row.querySelector(".status-mark")!;
+    expect([...m.classList].filter((c) => c.startsWith("status-mark--"))).toEqual(["status-mark--neutral"]);
+    expect(m.getAttribute("title")).toBe("Out of quota");
+    expect(row.textContent).not.toContain("Failed");
+  });
+
+  it("leaves it out of the Overview's executions that need attention, which hold the failed one", async () => {
+    const host = await show(<OverviewScreen onOpenExecution={() => {}} onNewTask={() => {}} onOpenTask={() => {}} />);
+    const panel = [...host.querySelectorAll("section.panel")].find((p) => p.querySelector(".panel__title")?.textContent === "Needs your attention")!;
+    expect(panel).toBeDefined();
+    expect([...panel.querySelectorAll("li")].map(rowTitle)).toEqual([failed.taskName]);
+    expect(panel.textContent).not.toContain(spent.taskName);
+    expect(panel.textContent).not.toContain("Out of quota");
+  });
+});
+
 // The Overview's Spend this month band is the element right after the four counters, a direct child of the screen
 // ahead of the panels' grid, in the cost view and in the token view. The unit tests' DOM does no layout: the band's
 // full width is read from that place, in the screen's flex column, and from its class, which no rule narrows.
@@ -599,7 +663,7 @@ describe("the Overview's spend band", () => {
     expect(spend.parentElement).toBe(screen);
     const counters = spend.previousElementSibling!;
     expect(counters.className).toBe("counters");
-    expect(counters.querySelectorAll(".counter")).toHaveLength(5);
+    expect(counters.querySelectorAll(".counter")).toHaveLength(6);
     expect(counters.previousElementSibling).toBeNull();
     // Ahead of the panels' grid, and not inside it.
     const grid = spend.nextElementSibling!;

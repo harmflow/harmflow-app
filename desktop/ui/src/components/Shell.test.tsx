@@ -280,7 +280,8 @@ describe("stopping the daemon from the More actions menu", () => {
     completedToday: 0,
     failedToday: 0,
     noWorkToday: 0,
-    activity: { running: [], queued: [], completed: [], failed: [], noWork: [] },
+    outOfQuotaToday: 0,
+    activity: { running: [], queued: [], completed: [], failed: [], noWork: [], outOfQuota: [] },
   });
 
   afterEach(() => patchStateForTests({ stats: undefined }));
@@ -488,7 +489,7 @@ describe("the sidebar's gauges", () => {
 
   it("shows the counters' running badge from /stats, which brings no gauges", async () => {
     daemon.answers.set("GET /system", { status: 200, body: {} });
-    patchStateForTests({ stats: { running: 3, queued: 0, completedToday: 0, failedToday: 0, noWorkToday: 0, activity: { running: [], queued: [], completed: [], failed: [], noWork: [] } } });
+    patchStateForTests({ stats: { running: 3, queued: 0, completedToday: 0, failedToday: 0, noWorkToday: 0, outOfQuotaToday: 0, activity: { running: [], queued: [], completed: [], failed: [], noWork: [], outOfQuota: [] } } });
     await showSidebar(false);
     expect(host!.querySelector(".nav__badge")?.textContent).toBe("3");
     expect(texts()).toEqual(["—", "—", "—"]);

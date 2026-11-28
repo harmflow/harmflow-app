@@ -21,6 +21,7 @@ const STATUSES: ExecutionStatus[] = [
   "publishing",
   "completed",
   "no_work",
+  "out_of_quota",
   "failed",
   "cancelled",
   "interrupted",

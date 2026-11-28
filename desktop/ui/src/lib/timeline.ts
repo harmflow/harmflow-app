@@ -112,8 +112,12 @@ function styleOf(e: HarmflowEvent): Style {
       return { tone: "success", icon: "check" };
     case "execution.no_work":
       return { tone: "neutral", icon: "check" };
-    case "execution.failed":
+    case "execution.out_of_quota":
+      return { tone: "neutral", icon: "stop" };
     case "harness.no_alternative":
+      // A chain that ended on quota is no failure: the daemon logs it below error.
+      return e.severity === "error" ? { tone: "danger", icon: "x" } : { tone: "warning", icon: "alert" };
+    case "execution.failed":
       return { tone: "danger", icon: "x" };
     case "execution.cancelled":
     case "execution.cancel_requested":

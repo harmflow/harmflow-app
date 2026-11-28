@@ -167,7 +167,8 @@ func (l *Log) Close(executionID string) {
 func isTerminal(t string) bool {
 	switch t {
 	case domain.EventExecutionCompleted, domain.EventExecutionFailed, domain.EventExecutionCancelled,
-		domain.EventExecutionInterrupted, domain.EventExecutionNoWork, domain.EventExecutionNeedsAttention:
+		domain.EventExecutionInterrupted, domain.EventExecutionNoWork, domain.EventExecutionOutOfQuota,
+		domain.EventExecutionNeedsAttention:
 		return true
 	}
 	return false

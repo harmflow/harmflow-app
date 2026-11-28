@@ -179,8 +179,8 @@ func TestRunAgainCoalescesWithAWaitingFiring(t *testing.T) {
 	}
 }
 
-// Only a completed execution runs again: one that ends no_work, failed, needs_attention, or cancelled leaves the task
-// to its schedule. TestRunAgainNotAfterAnInterruption covers interrupted.
+// Only a completed execution runs again: one that ends no_work, out_of_quota, failed, needs_attention, or cancelled
+// leaves the task to its schedule. TestRunAgainNotAfterAnInterruption covers interrupted.
 func TestRunAgainOnlyAfterCompleted(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -190,6 +190,9 @@ func TestRunAgainOnlyAfterCompleted(t *testing.T) {
 	}{
 		{name: "no work", want: domain.StatusNoWork, script: func(req ports.RunRequest) string {
 			return fmt.Sprintf(`printf '{"outcome":"no_work"}' > %s/report.json; echo 'END ok'`, req.ExecutionDir)
+		}},
+		{name: "out of quota", want: domain.StatusOutOfQuota, script: func(ports.RunRequest) string {
+			return "echo 'END quota'"
 		}},
 		{name: "failed", want: domain.StatusFailed, script: func(req ports.RunRequest) string {
 			return fmt.Sprintf(`printf '{"outcome":"failed","summary":"broke"}' > %s/report.json; echo 'END ok'`,

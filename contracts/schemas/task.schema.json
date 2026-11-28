@@ -588,7 +588,7 @@
       }
     },
     "notifiableEvent": {
-      "description": "Event types a task may be notified about; the names of event.schema.json.",
+      "description": "Event types a task may be notified about; the names of event.schema.json. execution.out_of_quota is no failure notice: it notifies only at the all level, and harness.no_alternative notifies nothing when the harness chain ended on quota.",
       "type": "string",
       "enum": [
         "execution.started",
@@ -596,6 +596,7 @@
         "execution.failed",
         "execution.cancelled",
         "execution.needs_attention",
+        "execution.out_of_quota",
         "pull_request.created",
         "pull_request.updated",
         "test.failed",

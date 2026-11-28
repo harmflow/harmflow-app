@@ -146,7 +146,7 @@ export function QuoteCard() {
 }
 
 interface CounterDef {
-  key: "running" | "queued" | "completedToday" | "failedToday" | "noWorkToday";
+  key: "running" | "queued" | "completedToday" | "failedToday" | "noWorkToday" | "outOfQuotaToday";
   activity: keyof Stats["activity"];
   icon: IconName;
   tone: Tone;
@@ -159,6 +159,7 @@ export const COUNTERS: CounterDef[] = [
   { key: "completedToday", activity: "completed", icon: "check", tone: "success" },
   { key: "failedToday", activity: "failed", icon: "x", tone: "danger", sparkTone: "magenta" },
   { key: "noWorkToday", activity: "noWork", icon: "circle", tone: "violet" },
+  { key: "outOfQuotaToday", activity: "outOfQuota", icon: "power", tone: "neutral" },
 ];
 
 /** The counters' keys, in their default order: the order a screen shows them in with nothing chosen in Settings. */
