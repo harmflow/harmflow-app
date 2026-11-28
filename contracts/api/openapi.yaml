@@ -358,7 +358,7 @@ paths:
       summary: Git and gh as found in the environment
       responses:
         "200":
-          description: Tools the built-in skills use.
+          description: Tools a GitHub task's session uses.
           content:
             application/json:
               schema:

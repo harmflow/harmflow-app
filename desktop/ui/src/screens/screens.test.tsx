@@ -450,7 +450,7 @@ describe("screens", () => {
   });
 
   it("labels the type GitHub and presents its repositories and limits as any GitHub task's", () => {
-    // No catalog: the task selects no built-in implementer, and its form is the same.
+    // No catalog: the task selects no agent, and its form is the same.
     const html = renderToString(
       <TaskForm doc={newDoc("github", "Merge")} onChange={() => {}} mode="create" harnesses={[harness]} errorPaths={new Set()} />,
     );
