@@ -27,6 +27,7 @@ import (
 	"github.com/harmflow/harmflow-app/daemon/internal/adapters/harness/codex"
 	"github.com/harmflow/harmflow-app/daemon/internal/adapters/httpapi"
 	"github.com/harmflow/harmflow-app/daemon/internal/adapters/launchd"
+	"github.com/harmflow/harmflow-app/daemon/internal/adapters/launchdjobs"
 	"github.com/harmflow/harmflow-app/daemon/internal/adapters/schema"
 	"github.com/harmflow/harmflow-app/daemon/internal/adapters/secret"
 	"github.com/harmflow/harmflow-app/daemon/internal/adapters/sysinfo"
@@ -244,6 +245,7 @@ func Run(cfg Config, registrations ...Registration) error {
 		},
 		Service:    service,
 		System:     system,
+		SystemJobs: launchdjobs.New(userHome),
 		Tools:      prober,
 		GitHub:     prober,
 		Workspace:  &workspace.Reader{PathEnv: pathEnv, Env: harnessEnv},

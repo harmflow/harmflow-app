@@ -3476,6 +3476,31 @@ button.list-row--error:hover {
   flex: 1;
 }
 
+/* System schedules: the time of the reading and the hidden entries' toggle, under the filters. */
+.system-schedules__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--hf-space-2);
+  flex-wrap: wrap;
+}
+
+/* Wide enough to read a path on a line, and the table scrolls sideways before the column gets narrower. */
+.system-schedules__program {
+  min-width: 240px;
+  max-width: 360px;
+  overflow-wrap: anywhere;
+}
+
+.system-schedules__trigger + .system-schedules__trigger {
+  margin-top: var(--hf-space-2);
+}
+
+.system-schedules__unreadable {
+  margin: var(--hf-space-1) 0 0;
+  padding-left: var(--hf-space-4);
+  overflow-wrap: anywhere;
+}
+
 .task-list {
   display: flex;
   flex-direction: column;

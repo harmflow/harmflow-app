@@ -16,6 +16,7 @@ import { DaemonDownScreen, LAST_STEP, OnboardingScreen, type FirstUse } from "./
 import { OverviewScreen } from "./screens/OverviewScreen";
 import { NOTHING_REGISTERED, RegisteredProvider, dynamicText, useRegistered, type Registered } from "./registrations";
 import { SettingsScreen, isSettingsSection, type SettingsSectionKey } from "./screens/SettingsScreen";
+import { SystemSchedulesScreen } from "./screens/SystemSchedulesScreen";
 import { TemplatePicker } from "./components/Templates";
 import { applyTypeface } from "./design/typeface";
 import { TasksScreen, type TaskView } from "./screens/TasksScreen";
@@ -262,7 +263,7 @@ export function App() {
   }, [navigation]);
 
   // ⌘B collapses and expands the sidebar, ⌘N opens the template picker as the topbar's New task does, ⌘E hides and
-  // shows the Executions screen's aside, and ⌘1 to ⌘5 open the sidebar's items in its order, as a click on each does,
+  // shows the Executions screen's aside, and ⌘1 to ⌘6 open the sidebar's items in its order, as a click on each does,
   // from any focus, a text field or the YAML editor included. ⌘E acts on the Executions screen alone: elsewhere it is
   // left to the system and the saved state stays as it was. The onboarding and daemon-down screens have no shell, and a
   // modal dialog, the picker included, keeps the keyboard. The keys are the shortcut table's.
@@ -383,6 +384,7 @@ export function App() {
             />
           ) : null}
           {screen === "history" ? <HistoryScreen openId={historyOpen} onOpen={setHistoryOpen} /> : null}
+          {screen === "systemSchedules" ? <SystemSchedulesScreen /> : null}
           {screen === "settings" ? <SettingsScreen section={settingsSection} onSection={openSettings} onLeaveCheck={holdLeaveCheck} zoom={zoom} onZoom={setZoom} /> : null}
           {RegisteredScreen ? <RegisteredScreen /> : null}
         </ScreenBoundary>

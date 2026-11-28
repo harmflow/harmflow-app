@@ -12,7 +12,7 @@ const ids = Object.keys(SHORTCUTS) as ShortcutId[];
 describe("the shortcut table", () => {
   it("holds the shortcuts HarmFlow has built, each in its group", () => {
     expect(Object.fromEntries(shortcutsByGroup().map(({ group, ids }) => [group, ids]))).toEqual({
-      dashboard: ["newTask", "toggleSidebar", "openOverview", "openExecutions", "openTasks", "openHistory", "openSettings", "settings", "quit"],
+      dashboard: ["newTask", "toggleSidebar", "openOverview", "openExecutions", "openTasks", "openHistory", "openSystemSchedules", "openSettings", "settings", "quit"],
       zoom: ["zoomIn", "zoomOut", "zoomReset"],
       editor: ["save"],
       tasks: ["cancelMove"],
@@ -35,7 +35,8 @@ describe("the shortcut table", () => {
     ["newTask", "⌘N", "Meta+N"],
     ["toggleSidebar", "⌘B", "Meta+B"],
     ["openOverview", "⌘1", "Meta+1"],
-    ["openSettings", "⌘5", "Meta+5"],
+    ["openSystemSchedules", "⌘5", "Meta+5"],
+    ["openSettings", "⌘6", "Meta+6"],
     ["settings", "⌘,", "Meta+,"],
     ["quit", "⌘Q", "Meta+Q"],
     ["zoomIn", "⌘+", "Meta++"],

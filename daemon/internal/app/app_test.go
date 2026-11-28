@@ -586,6 +586,8 @@ type env struct {
 	paths  Paths
 	// service stands in for the launchd agent, when a test sets one; the App has none otherwise.
 	service ports.HostServiceManager
+	// systemJobs stands in for the reader of the system's scheduler, when a test sets one; the App has none otherwise.
+	systemJobs ports.SystemJobReader
 	// startCtx is the context the App starts under, when a test sets one; the test's own otherwise.
 	startCtx context.Context
 	// timeoutUnit is what a task's timeoutMinutes counts, when a test sets it; a minute otherwise.
@@ -673,7 +675,7 @@ func (e *env) start(t *testing.T, configure ...func(*env)) {
 	a, err := New(Deps{Paths: e.paths, Version: "test", Revision: e.revision, Dirty: e.dirty, Clock: e.clock,
 		Wake: e.wake, Location: loc, Tasks: tasks,
 		Templates: templates, State: e.state, Executions: e.records, Events: e.events, Validator: v, Harnesses: harnesses,
-		Service: e.service, Workspace: &workspace.Reader{}, TickInterval: time.Hour, TimeoutUnit: e.timeoutUnit,
+		Service: e.service, SystemJobs: e.systemJobs, Workspace: &workspace.Reader{}, TickInterval: time.Hour, TimeoutUnit: e.timeoutUnit,
 		SignInTimeout: e.signInTimeout, HarnessTokens: e.harnessTokens, Identify: e.identify,
 		StopDetectionWait: e.stopDetectionWait, StopExecutionsWait: e.stopExecutionsWait, Logger: logger})
 	if err != nil {

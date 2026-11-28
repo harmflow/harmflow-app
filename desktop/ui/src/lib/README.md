@@ -10,6 +10,7 @@ This package holds deterministic presentation, task-editing, scheduling, timelin
 - The task form's simple and advanced modes are exported by `editorMode`: what simple mode shows of each task type, read from the task schema's `required` lists at any depth, and how many of a task's fields it hides. `[editorMode.ts:simpleFields]` `[editorMode.ts:shownInSimple]` `[editorMode.ts:hiddenFieldCount]` `[editorMode.ts:simpleParameters]`
 - Each screen's metric-card choice is read, held to the app's cards, and reordered by `metricCards`. `[metricCards.ts:parseMetricCards]` `[metricCards.ts:resolveCards]` `[metricCards.ts:moveCard]`
 - Cost, schedule, timeline, schema, translation, formatting, shortcut, and zoom helpers expose the presentation domain. `[costs.ts:executionCost]` `[schedule.ts:cronOf]` `[timeline.ts:buildTimeline]` `[schema.ts:schemaAt]` `[daemonText.ts:daemonText]` `[format.ts:formatDateTime]` `[shortcuts.ts:SHORTCUTS]` `[zoom.ts:zoomed]`
+- The system schedules screen's triggers, as written and in plain language through the schedule builder's cron description, and its search and filters are exported by `systemSchedules`. `[systemSchedules.ts:calendarCron]` `[systemSchedules.ts:writtenTrigger]` `[systemSchedules.ts:describeTrigger]` `[systemSchedules.ts:filterSchedules]`
 - React timing and draft-state helpers are exported from `hooks.ts`. `[hooks.ts:useNow]` `[hooks.ts:useDebounced]` `[hooks.ts:useDraft]`
 
 ## Invariants

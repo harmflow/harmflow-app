@@ -109,6 +109,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The jobs the operating system's own scheduler starts on a time trigger
+         * @description Read now, with the user's own rights, and never kept: on macOS, the launchd jobs with StartCalendarInterval or StartInterval in ~/Library/LaunchAgents, /Library/LaunchAgents, /Library/LaunchDaemons, /System/Library/LaunchAgents, and /System/Library/LaunchDaemons, the daemon's own user agent left out. The resource is read-only, as the system schedules are to HarmFlow: no route creates, changes, deletes, enables, disables, loads, unloads, or runs one, and none is a task.
+         */
+        get: operations["listSystemSchedules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/github/rate-limit": {
         parameters: {
             query?: never;
@@ -1081,6 +1101,77 @@ export interface components {
             diskUsedBytes?: number;
             diskTotalBytes?: number;
             harmflowDirBytes?: number;
+        };
+        /** @description One reading of the system schedules: when it was made, whether the system has any of the places their definitions live in, the jobs with a time trigger, how many it leaves out, and the places and definitions it could not read, every other job still listed. */
+        SystemSchedules: {
+            /** Format: date-time */
+            readAt: string;
+            /** @description False when none of the places exists, as on a system without launchd; the list is then empty. */
+            sourcesPresent: boolean;
+            /** @description Sorted by label. */
+            entries: components["schemas"]["SystemSchedule"][];
+            /** @description The jobs under /System/Library left out of entries; 0 with includeHidden. */
+            hiddenCount: number;
+            unreadable: components["schemas"]["UnreadableSystemSchedule"][];
+        };
+        /** @description One job of the system's scheduler with a time trigger. program and arguments are redacted as an execution's raw output is, and of its environment only the variables' names are given. A value the system does not record, or that cannot be computed, is left out, never estimated. */
+        SystemSchedule: {
+            label: string;
+            /** @enum {string} */
+            source: "launchd";
+            /**
+             * @description user for a job of ~/Library/LaunchAgents, system for any other.
+             * @enum {string}
+             */
+            scope: "user" | "system";
+            /** @description The file that defines the job. */
+            path: string;
+            /** @description Empty when the definition names none. */
+            program: string;
+            /** @description The arguments after the program. */
+            arguments: string[];
+            environmentNames: string[];
+            triggers: components["schemas"]["SystemScheduleTrigger"][];
+            /** @description The job's state as launchd applies it, its override first, then the definition's Disabled key. */
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description The earliest firing of its calendar intervals, in the machine's time zone. Left out when the job is disabled, or has a StartInterval, which counts from when launchd loaded it.
+             */
+            nextRunAt?: string;
+            /**
+             * Format: date-time
+             * @description When the job last ran. launchd records no such time, so it is always left out on macOS.
+             */
+            lastRunAt?: string;
+            /** @description The status of the job's last exit as launchd reports it, negative for the signal that ended it. Left out when it never exited, is running, or launchd cannot be read. */
+            lastExitCode?: number;
+        };
+        /** @description One time trigger as written: a dictionary of StartCalendarInterval, whose missing keys are wildcards, or a StartInterval. */
+        SystemScheduleTrigger: {
+            /** @enum {string} */
+            kind: "calendar" | "interval";
+            calendar?: {
+                minute?: number;
+                hour?: number;
+                day?: number;
+                /** @description 0 and 7 are Sunday. */
+                weekday?: number;
+                month?: number;
+            };
+            intervalSeconds?: number;
+        };
+        /** @description A place, or a definition, that could not be read: its path, which of the two it is, why, and the operating system's own words for it. */
+        UnreadableSystemSchedule: {
+            path: string;
+            /** @enum {string} */
+            kind: "location" | "entry";
+            /**
+             * @description not_permitted when the user's rights do not let the daemon read it, not_parseable for a definition that is not a property list launchd reads, read_failed for any other failure.
+             * @enum {string}
+             */
+            reason: "not_permitted" | "not_parseable" | "read_failed";
+            detail?: string;
         };
         /** @description GitHub's own count of the signed-in gh login's hourly limits, for the sidebar's GitHub gauges: every request made with that login spends them, in HarmFlow or outside it. A bucket that cannot be read is left out. */
         GitHubRateLimit: {
@@ -2137,6 +2228,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemGauges"];
+                };
+            };
+        };
+    };
+    listSystemSchedules: {
+        parameters: {
+            query?: {
+                /** @description List the jobs the operating system itself ships, under /System/Library, which are left out and counted otherwise. */
+                includeHidden?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reading. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemSchedules"];
                 };
             };
         };

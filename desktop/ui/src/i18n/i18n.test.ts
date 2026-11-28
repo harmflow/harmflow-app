@@ -15,6 +15,7 @@ import { templateSources } from "../lib/templates";
 import { HARNESS_PROVIDERS, NOTIFIABLE_EVENTS, schemaEnum } from "../lib/schema";
 import { SHORTCUTS, SHORTCUT_GROUPS } from "../lib/shortcuts";
 import { SPEND_REASONS, SPEND_VIEWS } from "../lib/spend";
+import { RUN_INTERVAL_UNITS } from "../lib/systemSchedules";
 import { SCOPE_POINTS } from "../screens/OnboardingScreen";
 import { DIRECTORIES, SECTION_GROUPS } from "../screens/SettingsScreen";
 import { enUS } from "./en-US";
@@ -188,6 +189,13 @@ const BUILT_KEYS: Record<string, (written: string[]) => readonly BuiltValue[]> =
   "overview.spend.reasons.${}": () => SPEND_REASONS,
   "onboarding.scope.points.${}": () => SCOPE_POINTS,
   "connection.${}": () => CONNECTION_STATES,
+  "systemSchedules.scope.${}": () => contractEnum("SystemSchedule", "scope"),
+  "systemSchedules.source.${}": () => contractEnum("SystemSchedule", "source"),
+  "systemSchedules.unreadable.${}.${}": () =>
+    contractEnum("UnreadableSystemSchedule", "kind").flatMap((kind) =>
+      contractEnum("UnreadableSystemSchedule", "reason").map((reason) => [kind, reason]),
+    ),
+  "systemSchedules.interval.${}": () => RUN_INTERVAL_UNITS.map(([unit]) => unit),
 };
 
 // Every module of the interface but its tests, i18n/ included, since i18n/index.ts is where i18next is set up.

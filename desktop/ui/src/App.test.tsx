@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Drives the dashboard's shell in a DOM: ⌘B and the sidebar's own control collapse the sidebar to its icons and expand
 // it again, the choice outlives a restart, and the daemon's connection state is the topbar's alone. ⌘N opens the
-// template picker as the topbar's New task does (harmflow-app#169). ⌘1 to ⌘5 open the sidebar's screens in its order,
+// template picker as the topbar's New task does (harmflow-app#169). ⌘1 to ⌘6 open the sidebar's screens in its order,
 // as a click on each does (harmflow-app#647). ⌘S saves only in a task editor (harmflow-app#230).
 // Every way out of a task editor with unsaved changes asks first, and each template pick opens an editor of its own
 // (harmflow-app#170); a new GitHub task starts as the copy of the agent its type selects (harmflow-app#280). Every
@@ -224,6 +224,25 @@ async function press(target: EventTarget = document.activeElement ?? document.bo
 }
 
 describe("sidebar", () => {
+  // System schedules is a screen of its own, after History, not a tab or filter of another: it reads the system's
+  // schedules from the daemon as it opens, and no other screen reads them.
+  it("opens System schedules from its own item, after History, which reads the daemon's system schedules", async () => {
+    daemon.answers.set("/system-schedules", { readAt: "2026-10-20T08:00:00Z", sourcesPresent: true, hiddenCount: 0, entries: [], unreadable: [] });
+    await launch();
+    const items = [...sidebar().querySelectorAll(".nav__label")].map((l) => l.textContent);
+    expect(items.indexOf("System schedules")).toBe(items.indexOf("History") + 1);
+    for (const screen of ["Overview", "Executions", "Tasks", "History", "Settings"]) {
+      await act(async () => navButton(screen).click());
+    }
+    expect(daemon.sent.filter((r) => r.path.startsWith("/system-schedules"))).toEqual([]);
+
+    await act(async () => navButton("System schedules").click());
+    await act(() => new Promise<void>((resolve) => setImmediate(resolve)));
+    expect(host!.querySelector(".topbar__title")!.textContent).toBe("System schedules");
+    expect(daemon.sent.filter((r) => r.path.startsWith("/system-schedules"))).toEqual([{ method: "GET", path: "/system-schedules", body: undefined }]);
+    expect(host!.querySelector(".app__content")!.textContent).toContain("No system schedule with a time trigger.");
+  });
+
   it("collapses to its icons with ⌘B and expands again, from a text field too", async () => {
     await launch();
     expect(layout()).toBe("expanded");
@@ -296,7 +315,7 @@ describe("sidebar", () => {
     expect(tooltip()).toBeNull();
 
     await act(async () => navButton("Settings").focus());
-    expect(tooltip()).toBe("Settings⌘5");
+    expect(tooltip()).toBe("Settings⌘6");
     await act(async () => navButton("Settings").blur());
     expect(tooltip()).toBeNull();
   });
@@ -458,7 +477,7 @@ describe("new task", () => {
 
   it("opens the template picker with ⌘N on every screen, from a text field too", async () => {
     await launch();
-    for (const screen of ["Overview", "Executions", "Tasks", "History", "Settings"]) {
+    for (const screen of ["Overview", "Executions", "Tasks", "History", "System schedules", "Settings"]) {
       await act(async () => navButton(screen).click());
       expect(await press(undefined, cmdN)).toBe(true);
       expect(pickers()).toBe(1);
@@ -785,7 +804,7 @@ describe("new task", () => {
 });
 
 describe("screen shortcuts", () => {
-  const screens = ["Overview", "Executions", "Tasks", "History", "Settings"];
+  const screens = ["Overview", "Executions", "Tasks", "History", "System schedules", "Settings"];
   const digit = (n: number) => ({ key: String(n) });
   const current = () => sidebar().querySelector('.nav__item[aria-current="page"] .nav__label')?.textContent;
   const editor = () => host!.querySelector(".editor");
@@ -794,7 +813,7 @@ describe("screen shortcuts", () => {
   const pick = (label: string) =>
     act(async () => [...host!.querySelectorAll<HTMLButtonElement>(".template")].find((b) => b.textContent?.includes(label))!.click());
 
-  it("opens the sidebar's screens in its order with ⌘1 to ⌘5, from every screen and from a text field", async () => {
+  it("opens the sidebar's screens in its order with ⌘1 to ⌘6, from every screen and from a text field", async () => {
     await launch();
     for (const from of screens) {
       for (const [index, to] of screens.entries()) {
@@ -836,17 +855,18 @@ describe("screen shortcuts", () => {
       "Meta+3",
       "Meta+4",
       "Meta+5",
+      "Meta+6",
     ]);
   });
 
-  it("opens Settings with ⌘5 as ⌘, does, on the section last open", async () => {
+  it("opens Settings with ⌘6 as ⌘, does, on the section last open", async () => {
     await launch();
-    expect(await press(undefined, digit(5))).toBe(true);
+    expect(await press(undefined, digit(6))).toBe(true);
     expect(openSection()).toBe("General");
     await act(async () => [...host!.querySelectorAll<HTMLButtonElement>(".settings-nav__item")].find((b) => b.textContent === "Storage")!.click());
 
     await press(undefined, digit(4));
-    expect(await press(undefined, digit(5))).toBe(true);
+    expect(await press(undefined, digit(6))).toBe(true);
     expect(current()).toBe("Settings");
     expect(openSection()).toBe("Storage");
 
@@ -941,7 +961,7 @@ describe("screen shortcuts", () => {
     expect(await press(undefined, { ...digit(3), ctrlKey: true })).toBe(false);
     expect(await press(undefined, { ...digit(3), repeat: true })).toBe(false);
     expect(await press(undefined, { ...digit(3), metaKey: false })).toBe(false);
-    for (const n of [6, 7, 8, 9]) expect(await press(undefined, digit(n))).toBe(false);
+    for (const n of [7, 8, 9]) expect(await press(undefined, digit(n))).toBe(false);
     expect(current()).toBe("Executions");
   });
 
@@ -953,7 +973,7 @@ describe("screen shortcuts", () => {
     for (const language of LANGUAGES) {
       await act(async () => void i18n.changeLanguage(language));
       const text = resources[language].translation.nav;
-      for (const [index, key] of (["overview", "executions", "tasks", "history", "settings"] as const).entries()) {
+      for (const [index, key] of (["overview", "executions", "tasks", "history", "systemSchedules", "settings"] as const).entries()) {
         const item = sidebar().querySelectorAll<HTMLButtonElement>(".nav__item")[index];
         await act(async () => void item.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
         expect(tooltip()).toBe(`${text[key]}⌘${index + 1}`);
@@ -1090,7 +1110,7 @@ describe("keyboard shortcuts from the Help menu", () => {
 
   it("opens Settings on Shortcuts from every screen, and from another section of Settings", async () => {
     await launch();
-    for (const screen of ["Overview", "Executions", "Tasks", "History", "Settings"]) {
+    for (const screen of ["Overview", "Executions", "Tasks", "History", "System schedules", "Settings"]) {
       await act(async () => navButton(screen).click());
       await fromMenu();
       expect(title()).toBe("Settings");
@@ -1245,7 +1265,7 @@ describe("language switch", () => {
   /** The texts on screen read in language, compared with its resource, and Settings is still open on General. */
   function expectShownIn(language: Language) {
     const text = resources[language].translation;
-    expect(navLabels()).toEqual((["overview", "executions", "tasks", "history", "settings"] as const).map((k) => text.nav[k]));
+    expect(navLabels()).toEqual((["overview", "executions", "tasks", "history", "systemSchedules", "settings"] as const).map((k) => text.nav[k]));
     expect(title()).toBe(text.screens.settings.title);
     expect(label()).toBe(text.settings.language);
     expect(open()).toBe(text.settings.sections.general);
@@ -1344,7 +1364,7 @@ describe("typeface switch", () => {
 describe("save", () => {
   it("leaves ⌘S alone outside the task editor, and the editor takes it", async () => {
     await launch();
-    for (const screen of ["Overview", "Executions", "Tasks", "History", "Settings"]) {
+    for (const screen of ["Overview", "Executions", "Tasks", "History", "System schedules", "Settings"]) {
       await act(async () => navButton(screen).click());
       expect(await press(undefined, { key: "s" })).toBe(false);
     }
@@ -1766,7 +1786,7 @@ describe("zoom", () => {
   it("zooms in with ⌘+ and ⌘=, out with ⌘−, and back to 100% with ⌘0, on every screen, from a text field too", async () => {
     await launch();
     expect(level()).toBe(100);
-    for (const screen of ["Overview", "Executions", "Tasks", "History", "Settings"]) {
+    for (const screen of ["Overview", "Executions", "Tasks", "History", "System schedules", "Settings"]) {
       await act(async () => navButton(screen).click());
       expect(await press(undefined, zoomIn)).toBe(true);
       expect(level()).toBe(110);
@@ -2067,7 +2087,7 @@ describe("render errors", () => {
     // The copied details hold the stack and React's component stack too.
     expect(alert()!.querySelector("pre")!.textContent).toMatch(/Boom in a screen[\s\S]+ExecutionsScreen/);
 
-    expect(sidebar().querySelectorAll(".nav__item")).toHaveLength(5);
+    expect(sidebar().querySelectorAll(".nav__item")).toHaveLength(6);
     expect(host!.querySelector(".topbar")!.textContent).toContain("Daemon connected");
   });
 

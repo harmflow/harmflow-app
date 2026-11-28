@@ -104,6 +104,9 @@ type Deps struct {
 	Harnesses  []ports.HarnessAdapter
 	Service    ports.HostServiceManager
 	System     ports.SystemInfo
+	// SystemJobs reads the jobs of the system's own scheduler, for the system schedules screen; without one, the system
+	// has none of their sources.
+	SystemJobs ports.SystemJobReader
 	Tools      ports.ToolProber
 	// GitHub reads GitHub's count of the gh login's hourly limits, for the sidebar's GitHub gauges; without one, both are
 	// left out.
