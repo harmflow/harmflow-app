@@ -110,6 +110,9 @@ type fakeHarness struct {
 	// restrictions are what Prepare reports, at a save's policy check and at each attempt; none by default, as a harness
 	// that enforces everything.
 	restrictions []ports.Restriction
+	// restrictionsFor, when set, gives what Prepare reports in place of restrictions, from the request: a harness whose
+	// restrictions depend on whether its sandbox runs, say.
+	restrictionsFor func(req ports.RunRequest) []ports.Restriction
 	// homes, when set, are the installations Detect lists, by identifier, each with its home under /homes; the first is
 	// the one in use, and one in signedOut reads signed out. preparedOn are the homes each attempt was prepared with.
 	homes      []string
@@ -301,6 +304,9 @@ func (f *fakeHarness) Prepare(info ports.HarnessInfo, req ports.RunRequest) (por
 		script = f.script(req)
 	}
 	restrictions := slices.Clone(f.restrictions)
+	if f.restrictionsFor != nil {
+		restrictions = f.restrictionsFor(req)
+	}
 	f.mu.Unlock()
 	var out ports.OutputParser = parser
 	if real != nil {
@@ -2573,10 +2579,11 @@ func TestOneTimeoutAcrossAFailover(t *testing.T) {
 }
 
 // harmflow-app#216: after a quota failover from Claude Code, Codex runs with the permissions, work directory, and
-// additional directories of the first attempt, its issue task's repository among them, and its prepared sandbox is
-// workspace-write over the same directories.
+// additional directories of the first attempt, its issue task's repository among them, and, with the sandbox turned
+// on, its prepared sandbox is workspace-write over the same directories.
 func TestFailoverKeepsThePermissions(t *testing.T) {
 	e := newEnv(t)
+	turnOnTheSandbox(t, e)
 	work := filepath.Join(e.app.Paths().UserHome, "worktree")
 	repo := mkdir(t, filepath.Join(e.app.Paths().UserHome, "repo"))
 	doc := strings.Replace(taskYAML("confined", codexFallback+"  workspace:\n    path: "+work+"\n"+
@@ -2596,6 +2603,9 @@ func TestFailoverKeepsThePermissions(t *testing.T) {
 		t.Fatalf("%d requests, attempts %+v; want 2, the second on Codex", len(sent), x.Attempts)
 	}
 	first, second := sent[0], sent[1]
+	if !first.Sandbox || !second.Sandbox {
+		t.Errorf("the attempts' requests ask for the sandbox %v and %v, want true for both", first.Sandbox, second.Sandbox)
+	}
 	if p := first.Permissions; p.Profile != domain.ProfileWorkspaceWrite || p.RestrictToWorkspace == nil ||
 		!*p.RestrictToWorkspace {
 		t.Errorf("the first attempt's permissions %+v, want workspace_write restricted to the workspace", p)
@@ -2631,6 +2641,39 @@ func TestFailoverKeepsThePermissions(t *testing.T) {
 	}
 }
 
+// turnOnTheSandbox turns on the experimental setting that runs each AI tool in its own sandbox.
+func turnOnTheSandbox(t *testing.T, e *env) {
+	t.Helper()
+	on := true
+	if _, err := e.app.UpdateSettings(SettingsPatch{HarnessSandbox: &on}); err != nil {
+		t.Fatalf("UpdateSettings(harnessSandbox: true): %v", err)
+	}
+}
+
+// harmflow-app#1163: an attempt asks its harness for no sandbox while the experimental setting is off, its default,
+// and for the sandbox once the setting is turned on.
+func TestAttemptsAskForTheSandboxOnlyWhenTheSettingIsOn(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.app.CreateTask(t.Context(), TaskInput{YAML: taskYAML("plain", "")}); err != nil {
+		t.Fatalf("CreateTask(plain): %v", err)
+	}
+	var q requests
+	e.claude.setScript(func(req ports.RunRequest) string { q.add(req); return "echo 'END ok'" })
+	r, _ := e.app.RunTask("plain")
+	e.wait(r.ExecutionID, domain.StatusCompleted)
+	turnOnTheSandbox(t, e)
+	r, _ = e.app.RunTask("plain")
+	e.wait(r.ExecutionID, domain.StatusCompleted)
+	sent := q.all()
+	if len(sent) != 2 || sent[0].Sandbox || !sent[1].Sandbox {
+		var asked []bool
+		for _, req := range sent {
+			asked = append(asked, req.Sandbox)
+		}
+		t.Errorf("the attempts asked for the sandbox %v, want [false true]", asked)
+	}
+}
+
 // lineRecorder stands in for a harness's stdin, keeping what was written.
 type lineRecorder struct {
 	mu sync.Mutex
@@ -2652,10 +2695,12 @@ func (r *lineRecorder) String() string {
 }
 
 // harmflow-app#1025: after a quota failover from Codex, Claude Code runs with the permissions, work directory, and
-// additional directories of the first attempt, and its adapter prepares it with its sandbox on, over the same
-// directories, with restrictToWorkspace enforced: the shell stays confined as Codex confined it.
+// additional directories of the first attempt, and, with the sandbox turned on, its adapter prepares it with its
+// sandbox on, over the same directories, with restrictToWorkspace enforced: the shell stays confined as Codex confined
+// it.
 func TestFailoverToClaudeCodeKeepsTheRestriction(t *testing.T) {
 	e := newEnv(t)
+	turnOnTheSandbox(t, e)
 	work := filepath.Join(e.app.Paths().UserHome, "worktree")
 	repo := mkdir(t, filepath.Join(e.app.Paths().UserHome, "repo"))
 	doc := strings.Replace(strings.Replace(taskYAML("confined", "    fallback:\n      candidates:\n"+
@@ -2677,6 +2722,9 @@ func TestFailoverToClaudeCodeKeepsTheRestriction(t *testing.T) {
 		t.Fatalf("%d requests, attempts %+v; want 2, the first on Codex and the second on Claude Code", len(sent), x.Attempts)
 	}
 	first, second := sent[0], sent[1]
+	if !first.Sandbox || !second.Sandbox {
+		t.Errorf("the attempts' requests ask for the sandbox %v and %v, want true for both", first.Sandbox, second.Sandbox)
+	}
 	if p := first.Permissions; p.Profile != domain.ProfileWorkspaceWrite || p.RestrictToWorkspace == nil ||
 		!*p.RestrictToWorkspace {
 		t.Errorf("the first attempt's permissions %+v, want workspace_write restricted to the workspace", p)
@@ -8849,6 +8897,45 @@ func TestUnenforcedRestrictionIsWarnedOnTheTaskAndTheExecution(t *testing.T) {
 	}
 	if keys := e.eventKeys(x.ID, domain.EventExecutionCompleted); keys[domain.EventPolicyUnenforced] != key {
 		t.Errorf("events %v, want %s keyed %s", keys, domain.EventPolicyUnenforced, key)
+	}
+}
+
+// harmflow-app#1163: what a harness enforces depends on whether its sandbox runs, so turning the experimental setting
+// on or off reads every task's warnings again, a task the daemon saved included, and announces each one that changed:
+// the warning that the shell is not confined goes once the sandbox is on, and comes back once it is off.
+func TestSandboxSettingReadsTheTasksWarningsAgain(t *testing.T) {
+	const key = "restriction_claude_shell_workspace"
+	e := newEnv(t, func(e *env) {
+		e.claude.restrictionsFor = func(req ports.RunRequest) []ports.Restriction {
+			if req.Sandbox {
+				return []ports.Restriction{{Name: "restrictToWorkspace", Enforced: true, Text: domain.Text{Message: "confined"}}}
+			}
+			return []ports.Restriction{{Name: "restrictToWorkspace", Enforced: false,
+				Text: domain.T(key, "Claude Code does not confine shell commands to the workspace")}}
+		}
+	})
+	e.create("confined", "")
+	warned := func() bool {
+		v, err := e.app.GetTask("confined")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return warningKeyed(v.Warnings, key) != nil
+	}
+	if !warned() {
+		t.Fatalf("GetTask(confined) has no %s warning with the sandbox off, its default", key)
+	}
+	for _, on := range []bool{true, false} {
+		if _, err := e.app.UpdateSettings(SettingsPatch{HarnessSandbox: &on}); err != nil {
+			t.Fatalf("UpdateSettings(harnessSandbox: %v): %v", on, err)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for warned() == on && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got := warned(); got == on {
+			t.Errorf("GetTask(confined) warned %v with the sandbox %v, want %v", got, on, !on)
+		}
 	}
 }
 

@@ -77,6 +77,11 @@ func (a *App) redetectLoop(ctx context.Context) {
 				return
 			}
 			a.RefreshHarnesses(ctx)
+		case <-a.recheck:
+			if ctx.Err() != nil {
+				return
+			}
+			a.checkTaskFiles(ctx, true)
 		}
 	}
 }

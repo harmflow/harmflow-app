@@ -38,8 +38,8 @@ const (
 	// TestedMinor is the newest release line HarmFlow was tested with: every patch in it runs as supported, and a newer
 	// line runs with a warning.
 	TestedMinor = "2.1"
-	// SandboxMinVersion is the oldest release on which the adapter turns on Claude Code's sandbox: before it, a
-	// repository's settings and a shell's startup files could still reach outside the sandbox.
+	// SandboxMinVersion is the oldest release on which the adapter turns on Claude Code's sandbox, when the request asks
+	// for it: before it, a repository's settings and a shell's startup files could still reach outside the sandbox.
 	SandboxMinVersion = "2.1.309"
 )
 
@@ -576,7 +576,9 @@ func (a *Adapter) Prepare(info ports.HarnessInfo, req ports.RunRequest) (ports.I
 		}
 		args = append(args, "--permission-mode", "acceptEdits", "--allowedTools", strings.Join(tools, ","))
 		restrictions = append(restrictions, a.editRestriction(info, req))
-		if !*perm.RestrictToWorkspace || !sandboxed(info) {
+		// The sandbox is an opt-in: inside it, the variable that carries git's authorization header reaches the shell
+		// with no value, so every git command fails. Off, the session starts with no sandbox settings at all.
+		if !req.Sandbox || !*perm.RestrictToWorkspace || !sandboxed(info) {
 			restrictions = append(restrictions, shellRestrictions(true, network, *perm.RestrictToWorkspace)...)
 			break
 		}
@@ -701,8 +703,8 @@ func (a *Adapter) editsOutside(roots []string) func(source string, s claudeSetti
 	}
 }
 
-// sandboxed reports whether the adapter turns on Claude Code's sandbox for the CLI info describes: one whose version
-// is known and at least SandboxMinVersion.
+// sandboxed reports whether the adapter can turn on Claude Code's sandbox for the CLI info describes, when the request
+// asks for it: one whose version is known and at least SandboxMinVersion.
 func sandboxed(info ports.HarnessInfo) bool {
 	return info.Version != "" && compareVersions(info.Version, SandboxMinVersion) >= 0
 }

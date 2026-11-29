@@ -467,6 +467,14 @@ export const enUS = {
       "Codex's sandbox does not limit the programs its shell starts; the custom program lists are not enforced",
     restriction_codex_read_only:
       "Codex's managed requirements do not allow its read-only sandbox with approvals off, or could not be read, so Codex may approve a change to a file of the workspace; the session may change files in its workspace",
+    restriction_codex_unsandboxed_read_only:
+      "Codex runs without its sandbox, so it does not refuse the session's writes; the read-only profile is not enforced",
+    restriction_codex_unsandboxed_workspace:
+      "Codex runs without its sandbox, so it does not confine writes to the workspace and the added directories",
+    restriction_codex_unsandboxed_writable_paths:
+      "Codex runs without its sandbox, so it does not confine writes to the workspace and the custom writable paths",
+    restriction_codex_unsandboxed_network:
+      "Codex runs without its sandbox, so it does not block network access",
     restriction_antigravity_tool_lists:
       "the Antigravity CLI does not take a per-tool allow or deny list; the custom tool lists are not enforced",
     restriction_antigravity_read_paths:
@@ -1555,6 +1563,7 @@ export const enUS = {
       daemon: "Daemon",
       storage: "Storage",
       security: "Security",
+      experimental: "Experimental",
       about: "About",
     },
     sectionList: "Settings sections",
@@ -1594,6 +1603,7 @@ export const enUS = {
       },
     },
     subheads: {
+      sandbox: "AI tool sandboxes",
       executions: "Executions",
       language: "Language",
       zoom: "Zoom",
@@ -1642,6 +1652,9 @@ export const enUS = {
     systemPromptCountAtLimit: "{{used}} / {{limit}} · limit reached",
     systemPromptCountOver: "{{used}} / {{limit}} · over the limit",
     systemPromptTooLong: "The text is over the {{limit}}-character limit. Shorten it to save.",
+    harnessSandbox: "Run each AI tool in its own sandbox",
+    harnessSandboxHint:
+      "Turns on Codex's sandbox for every permission profile and, from Claude Code 2.1.309, Claude Code's sandbox around the shell of a task restricted to its workspace. Off by default: inside Claude Code's sandbox git cannot sign in to GitHub, so a GitHub task cannot fetch or push there. Off, each restriction an AI tool does not enforce is warned. It applies to the attempts that start after the change.",
     showRestrictionWarnings: "Show restriction warnings",
     showRestrictionWarningsHint:
       "Shows a banner in an execution's detail for each restriction its AI tool does not enforce. The Events tab lists them either way.",

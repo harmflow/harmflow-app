@@ -1,5 +1,5 @@
 // Settings, divided into sections: a list of them on the left, and the open one beside it. Interface: the language, the
-// menu bar, the zoom, the typeface, and each screen's metric cards, notifications, and the keyboard shortcuts. Execution: the AI tools, the general system prompt, and the command-line tools, and the paths a task may use. This
+// menu bar, the zoom, the typeface, and each screen's metric cards, notifications, and the keyboard shortcuts. Execution: the AI tools, the general system prompt, and the command-line tools, the paths a task may use, and the experimental settings, such as the AI tools' own sandboxes. This
 // computer: the daemon, storage, and local API security. About stands alone at the foot of the list.
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,6 +16,7 @@ import { AboutSection } from "./settings/AboutSection";
 import { AgentsSection } from "./settings/AgentsSection";
 import { AppearanceSection } from "./settings/AppearanceSection";
 import { DaemonSection } from "./settings/DaemonSection";
+import { ExperimentalSection } from "./settings/ExperimentalSection";
 import { GeneralSection } from "./settings/GeneralSection";
 import { NotificationsSection } from "./settings/NotificationsSection";
 import { PathsSection } from "./settings/PathsSection";
@@ -25,7 +26,18 @@ import { StorageSection } from "./settings/StorageSection";
 
 export { DIRECTORIES } from "./settings/directories";
 
-export type SettingsSection = "general" | "appearance" | "notifications" | "shortcuts" | "agents" | "paths" | "daemon" | "storage" | "security" | "about";
+export type SettingsSection =
+  | "general"
+  | "appearance"
+  | "notifications"
+  | "shortcuts"
+  | "agents"
+  | "paths"
+  | "experimental"
+  | "daemon"
+  | "storage"
+  | "security"
+  | "about";
 
 /** A built-in section, or the key of a section a registration added. */
 export type SettingsSectionKey = SettingsSection | (string & {});
@@ -33,7 +45,7 @@ export type SettingsSectionKey = SettingsSection | (string & {});
 /** The section list's groups, in order; About follows them alone, under a divider. */
 export const SECTION_GROUPS: ReadonlyArray<{ key: "interface" | "agents" | "computer"; sections: SettingsSection[] }> = [
   { key: "interface", sections: ["general", "appearance", "notifications", "shortcuts"] },
-  { key: "agents", sections: ["agents", "paths"] },
+  { key: "agents", sections: ["agents", "paths", "experimental"] },
   { key: "computer", sections: ["daemon", "storage", "security"] },
 ];
 
@@ -44,6 +56,7 @@ const SECTION_ICONS: Record<SettingsSection, IconName> = {
   shortcuts: "keyboard",
   agents: "agent",
   paths: "folder",
+  experimental: "test",
   daemon: "power",
   storage: "layers",
   security: "shield",
@@ -168,6 +181,7 @@ export function SettingsScreen({
         {section === "shortcuts" ? <ShortcutsSection /> : null}
         {section === "agents" ? <AgentsSection report={report} /> : null}
         {section === "paths" ? <PathsSection report={report} /> : null}
+        {section === "experimental" ? <ExperimentalSection /> : null}
         {section === "daemon" ? <DaemonSection /> : null}
         {section === "storage" ? <StorageSection report={report} /> : null}
         {section === "security" ? <SecuritySection /> : null}

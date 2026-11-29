@@ -576,7 +576,7 @@ func (a *App) policyWarnings(ctx context.Context, doc domain.TaskDocument) []dom
 		}
 	}
 	inv, _, err := ad.Prepare(info, ports.RunRequest{WorkDir: work.path, AdditionalDirs: added,
-		Permissions: *eff.Spec.Permissions, PolicyCheck: true})
+		Permissions: *eff.Spec.Permissions, PolicyCheck: true, Sandbox: a.harnessSandbox()})
 	if err != nil {
 		return nil
 	}

@@ -338,6 +338,9 @@ type RunRequest struct {
 	// MaxCostUSD is the most the attempt may spend, in US dollars, which a CostCapper passes to its harness; zero is no
 	// cap.
 	MaxCostUSD float64
+	// Sandbox turns on the harness's own sandbox, as the user's experimental setting asks. False, the default, runs the
+	// harness with no sandbox, and an adapter reports what the profile then asks that the harness does not enforce.
+	Sandbox bool
 	// PolicyCheck marks a request that validation makes only to learn the restrictions: no attempt starts. WorkDir and
 	// AdditionalDirs are the task's, resolved as an execution resolves them, though they may not exist yet; a folder that
 	// does not resolve is left out, and WorkDir is then empty.

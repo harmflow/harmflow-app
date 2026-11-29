@@ -513,7 +513,7 @@ func TestPrepareTurnsOnTheSandboxUnderWorkspaceWrite(t *testing.T) {
 				perm.Network = domain.NetworkDeny
 			}
 			work, repo, exec := t.TempDir(), t.TempDir(), t.TempDir()
-			inv, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{WorkDir: work, AdditionalDirs: []string{repo},
+			inv, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{Sandbox: true, WorkDir: work, AdditionalDirs: []string{repo},
 				Permissions: perm, ExecutionDir: exec, Env: []string{"PATH=/bin"}})
 			if err != nil {
 				t.Fatal(err)
@@ -613,7 +613,7 @@ func TestPrepareReportsSettingsThatWidenTheSandbox(t *testing.T) {
 			restrict := true
 			perm.RestrictToWorkspace, perm.Network = &restrict, domain.NetworkDeny
 			a := &Adapter{Home: t.TempDir()}
-			inv, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{WorkDir: work, Permissions: perm,
+			inv, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{Sandbox: true, WorkDir: work, Permissions: perm,
 				ExecutionDir: t.TempDir(), Env: []string{"PATH=/bin"}})
 			if err != nil {
 				t.Fatal(err)
@@ -641,17 +641,20 @@ func TestPrepareReportsSettingsThatWidenTheSandbox(t *testing.T) {
 
 // harmflow-app#1025: below Claude Code 2.1.309, or with a version the probes did not read, the adapter does not turn
 // the sandbox on, and the shell's restrictions are reported as not enforced, as before. Neither does it for a task not
-// restricted to its workspace, whose shell may write outside it.
+// restricted to its workspace, whose shell may write outside it. harmflow-app#1163: nor, at any version, when the
+// request leaves the sandbox off, the default of the user's experimental setting: the session starts with no sandbox
+// settings and reads no GitHub token.
 func TestPrepareLeavesTheSandboxOffBelowItsMinimum(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	for _, c := range []struct {
-		name, version string
-		restrict      bool
+		name, version     string
+		restrict, sandbox bool
 	}{
-		{"an older patch", "2.1.308", true},
-		{"an older line", "2.0.99", true},
-		{"an unknown version", "", true},
-		{"not restricted to the workspace", SandboxMinVersion, false},
+		{"an older patch", "2.1.308", true, true},
+		{"an older line", "2.0.99", true, true},
+		{"an unknown version", "", true, true},
+		{"not restricted to the workspace", SandboxMinVersion, false, true},
+		{"the sandbox setting off", SandboxMinVersion, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			called := false
@@ -659,7 +662,7 @@ func TestPrepareLeavesTheSandboxOffBelowItsMinimum(t *testing.T) {
 			perm := *domain.TaskDocument{}.Effective().Spec.Permissions
 			perm.RestrictToWorkspace, perm.Network = &c.restrict, domain.NetworkDeny
 			info := ports.HarnessInfo{Path: "/bin/claude", Version: c.version, Features: map[string]bool{}}
-			inv, _, err := a.Prepare(info, ports.RunRequest{WorkDir: t.TempDir(), Permissions: perm,
+			inv, _, err := a.Prepare(info, ports.RunRequest{Sandbox: c.sandbox, WorkDir: t.TempDir(), Permissions: perm,
 				ExecutionDir: t.TempDir(), Env: []string{"PATH=/bin"}})
 			if err != nil {
 				t.Fatal(err)
@@ -706,7 +709,7 @@ func TestPreparePassesTheGitHubTokenMasked(t *testing.T) {
 	reads := 0
 	a := &Adapter{Home: t.TempDir(), GitHubToken: func() string { reads++; return token }}
 	exec := t.TempDir()
-	inv, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{WorkDir: t.TempDir(), Permissions: perm, ExecutionDir: exec,
+	inv, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{Sandbox: true, WorkDir: t.TempDir(), Permissions: perm, ExecutionDir: exec,
 		Env: []string{"PATH=/bin"}, Prompt: "hi",
 		Skills: []ports.ResolvedItem{{Name: "hf-skill", Path: builtin, Builtin: true}}})
 	if err != nil {
@@ -772,7 +775,7 @@ func TestPreparePassesTheGitHubTokenMasked(t *testing.T) {
 
 	// Git configuration entries the environment already counts stay as they are: the header and the credential helper
 	// follow them, and the mask names the header's variable at its index.
-	inherited, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{WorkDir: t.TempDir(), Permissions: perm,
+	inherited, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{Sandbox: true, WorkDir: t.TempDir(), Permissions: perm,
 		ExecutionDir: t.TempDir(), Env: []string{"PATH=/bin", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory",
 			"GIT_CONFIG_VALUE_0=/srv/repo"}})
 	if err != nil {
@@ -798,7 +801,7 @@ func TestPreparePassesTheGitHubTokenMasked(t *testing.T) {
 
 	// Without a token: the sandbox stays on, with nothing masked and the same restrictions.
 	signedOut := &Adapter{Home: a.Home, GitHubToken: func() string { return "" }}
-	without, _, err := signedOut.Prepare(sandboxedInfo, ports.RunRequest{WorkDir: t.TempDir(), Permissions: perm,
+	without, _, err := signedOut.Prepare(sandboxedInfo, ports.RunRequest{Sandbox: true, WorkDir: t.TempDir(), Permissions: perm,
 		ExecutionDir: t.TempDir(), Env: []string{"PATH=/bin"}})
 	if err != nil {
 		t.Fatal(err)
@@ -821,7 +824,7 @@ func TestPreparePassesTheGitHubTokenMasked(t *testing.T) {
 
 	// A validation reads no token.
 	reads = 0
-	if _, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{WorkDir: t.TempDir(), Permissions: perm,
+	if _, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{Sandbox: true, WorkDir: t.TempDir(), Permissions: perm,
 		PolicyCheck: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -833,7 +836,7 @@ func TestPreparePassesTheGitHubTokenMasked(t *testing.T) {
 	// masked entry whose host the allowlist does not reach is a setting the sandbox refuses.
 	denied := perm
 	denied.Network = domain.NetworkDeny
-	offline, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{WorkDir: t.TempDir(), Permissions: denied,
+	offline, _, err := a.Prepare(sandboxedInfo, ports.RunRequest{Sandbox: true, WorkDir: t.TempDir(), Permissions: denied,
 		ExecutionDir: t.TempDir(), Env: []string{"PATH=/bin"}, Prompt: "hi"})
 	if err != nil {
 		t.Fatal(err)

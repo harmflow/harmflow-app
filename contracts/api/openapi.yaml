@@ -1443,6 +1443,10 @@ components:
         - restriction_codex_read_paths
         - restriction_codex_program_lists
         - restriction_codex_read_only
+        - restriction_codex_unsandboxed_read_only
+        - restriction_codex_unsandboxed_workspace
+        - restriction_codex_unsandboxed_writable_paths
+        - restriction_codex_unsandboxed_network
         - restriction_antigravity_tool_lists
         - restriction_antigravity_read_paths
         - restriction_antigravity_workspace
@@ -2801,7 +2805,7 @@ components:
       type: object
       required: [language, trayEnabled, keepTrayOnQuit, showRestrictionWarnings, showSystemWidget, showGitHubWidget,
         notificationLevel, logRetentionDays, autostart, pathVariables, allowedFolders, onboardingCompleted, quota,
-        systemPrompt]
+        systemPrompt, harnessSandbox]
       properties:
         language: { type: string, enum: [pt-BR, en-US, es-ES, system] }
         typeface:
@@ -2874,6 +2878,15 @@ components:
           type: string
           maxLength: 20000
           default: ""
+        harnessSandbox:
+          description: >-
+            An experimental setting: runs each AI tool in its own sandbox — Codex's sandbox mode for each permission
+            profile, and from Claude Code 2.1.309 its sandbox around the shell of a workspace_write task restricted to
+            its workspace. Off, no AI tool runs sandboxed, and each restriction a profile asks that a tool then does not
+            enforce is reported as not enforced. Inside Claude Code's sandbox git cannot authenticate to GitHub, so a
+            GitHub task cannot fetch or push there. A change applies to the attempts that start after it.
+          type: boolean
+          default: false
 
     QuotaShare:
       type: object
@@ -2928,6 +2941,9 @@ components:
             refused with a validation error on the field.
           type: string
           maxLength: 20000
+        harnessSandbox:
+          description: Turns the AI tools' own sandboxes on or off, for the attempts that start after the change.
+          type: boolean
 
     CleanResult:
       type: object

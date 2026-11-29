@@ -46,6 +46,10 @@ type Settings struct {
 	// SystemPrompt is the user's general instructions, which every harness session receives before HarmFlow's own
 	// context. Empty by default, and then a session receives nothing of it.
 	SystemPrompt string `json:"systemPrompt"`
+	// HarnessSandbox runs each AI tool in its own sandbox: Codex's sandbox mode for each permission profile, and Claude
+	// Code's sandbox around the shell of a workspace_write task restricted to its workspace. An experimental setting, off
+	// by default: off, no harness runs sandboxed, and what a profile asks that a harness then does not enforce is warned.
+	HarnessSandbox bool `json:"harnessSandbox"`
 }
 
 // typefaces are the values the typeface setting takes.
@@ -99,6 +103,8 @@ type SettingsPatch struct {
 	Quota map[string]QuotaShare `json:"quota"`
 	// SystemPrompt replaces the general system prompt when it is set; an empty text clears it.
 	SystemPrompt *string `json:"systemPrompt"`
+	// HarnessSandbox turns the AI tools' own sandboxes on or off, for the attempts that start from then on.
+	HarnessSandbox *bool `json:"harnessSandbox"`
 }
 
 func defaultSettings() Settings {
@@ -272,12 +278,31 @@ func (a *App) UpdateSettings(p SettingsPatch) (SettingsView, error) {
 	if p.SystemPrompt != nil {
 		s.SystemPrompt = *p.SystemPrompt
 	}
+	sandboxChanged := p.HarnessSandbox != nil && *p.HarnessSandbox != s.HarnessSandbox
+	if p.HarnessSandbox != nil {
+		s.HarnessSandbox = *p.HarnessSandbox
+	}
 	saved := *s
 	a.mu.Unlock()
 	if err := a.d.State.Save("settings", saved); err != nil {
 		return SettingsView{}, err
 	}
+	if sandboxChanged {
+		// What a harness enforces depends on its sandbox, so every task's warnings are read again, on the loop Start
+		// launched: the end of the request cuts nothing short, and each task whose warnings change is announced.
+		select {
+		case a.recheck <- struct{}{}:
+		default: // a check is already asked for, and covers this change too
+		}
+	}
 	return a.GetSettings(), nil
+}
+
+// harnessSandbox reports whether the settings run each AI tool in its own sandbox.
+func (a *App) harnessSandbox() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.settings.HarnessSandbox
 }
 
 // quotaShare is the share of the harness's quota HarmFlow may spend: the one the settings give it, or the whole of each

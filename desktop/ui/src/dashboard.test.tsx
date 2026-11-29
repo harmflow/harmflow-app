@@ -61,6 +61,7 @@ const settings: Settings = {
   onboardingCompleted: true,
   quota: {},
   systemPrompt: "",
+  harnessSandbox: false,
 };
 
 function StubScreen() {
@@ -171,6 +172,7 @@ describe("a registered Settings section", () => {
     expect([...agents.querySelectorAll(".settings-nav__item")].map((b) => b.textContent)).toEqual([
       en.settings.sections.agents,
       en.settings.sections.paths,
+      en.settings.sections.experimental,
       "Stub section",
     ]);
 
@@ -258,6 +260,7 @@ describe("a registration read once", () => {
     expect([...agents.querySelectorAll(".settings-nav__item")].map((b) => b.textContent)).toEqual([
       en.settings.sections.agents,
       en.settings.sections.paths,
+      en.settings.sections.experimental,
       "Stub section",
     ]);
   });

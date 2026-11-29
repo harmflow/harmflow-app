@@ -128,7 +128,9 @@ func TestDetectReadinessAtEachStep(t *testing.T) {
 
 // harmflow-app#442: managed requirements that do not allow the approval policy or a sandbox mode HarmFlow runs Codex
 // with leave it ready, with a diagnostic naming each setting and what they allow. Requirements that allow both, none at
-// all, or that the app server does not give leave it as it would be with none.
+// all, or that the app server does not give leave it as it would be with none. harmflow-app#1163: the modes are the
+// full access every profile runs with by default, and the read-only and workspace-write sandboxes the experimental
+// setting turns on.
 func TestDetectReportsRequirementsThatOverrideASetting(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	requirements := func(approval, sandbox string) string {
@@ -142,9 +144,11 @@ func TestDetectReportsRequirementsThatOverrideASetting(t *testing.T) {
 		// As Codex 0.163.0 answered on a machine whose requirements left out `never`.
 		{"approval policy left out", requirements(`["on-request","untrusted"]`, `["read-only","workspace-write"]`),
 			"codex_requirements_disallow",
-			map[string]string{"settings": "approval_policy = never", "allowed": "approval_policy = on-request, untrusted"}},
+			map[string]string{"settings": "approval_policy = never; sandbox_mode = danger-full-access",
+				"allowed": "approval_policy = on-request, untrusted; sandbox_mode = read-only, workspace-write"}},
 		{"sandbox mode left out", requirements(`null`, `["read-only"]`), "codex_requirements_disallow",
-			map[string]string{"settings": "sandbox_mode = workspace-write", "allowed": "sandbox_mode = read-only"}},
+			map[string]string{"settings": "sandbox_mode = workspace-write, danger-full-access",
+				"allowed": "sandbox_mode = read-only"}},
 		{"both left out", requirements(`["untrusted"]`, `["danger-full-access"]`), "codex_requirements_disallow",
 			map[string]string{"settings": "approval_policy = never; sandbox_mode = read-only, workspace-write",
 				"allowed": "approval_policy = untrusted; sandbox_mode = danger-full-access"}},
