@@ -140,6 +140,7 @@ func TestDecideAfterAttempt(t *testing.T) {
 		{"switch cap", ClassQuotaExhausted, func(i *FailoverInput) { i.Switches = 1 }, ActionNoAlternative},
 		{"no candidate", ClassQuotaExhausted, func(i *FailoverInput) { i.HasNextCandidate = false }, ActionNoAlternative},
 		{"trigger not chosen", ClassHarnessUnavailable, func(i *FailoverInput) { i.FallbackOn = []string{FallbackOnQuota} }, ActionFail},
+		{"quota trigger not chosen", ClassQuotaExhausted, func(i *FailoverInput) { i.FallbackOn = []string{FallbackOnUnavailable} }, ActionNoAlternative},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
