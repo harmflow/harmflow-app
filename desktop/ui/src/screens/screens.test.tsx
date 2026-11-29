@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { native } from "../api/native";
+import type { StreamHandlers } from "../api/transport";
 import type { Execution, ExecutionSummary, HarmflowEvent, Harness, Health, Notification, Settings, Spend, Task, TaskSummary, WorkItem } from "../api/types";
 import { ExecutionCard } from "../components/ExecutionCard";
 import { ExecutionDetail, RawCaptures } from "../components/ExecutionDetail";
@@ -20,7 +21,7 @@ import i18n, { resources } from "../i18n";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { SHORTCUT_GROUPS, shortcutsByGroup } from "../lib/shortcuts";
 import { slugify, type Doc } from "../lib/taskForm";
-import { actions, getState, patchStateForTests } from "../state/store";
+import { actions, getState, patchStateForTests, startSync } from "../state/store";
 import { ExecutionsScreen } from "./ExecutionsScreen";
 import { HistoryScreen } from "./HistoryScreen";
 import { OnboardingScreen } from "./OnboardingScreen";
@@ -38,8 +39,14 @@ function newDoc(type: "github" | "general" | "script", name: string): Doc {
   return { apiVersion: "harmflow/v1alpha1", kind: "Task", metadata: { id: slugify(name), name }, spec };
 }
 
-// The daemon as the client sees it: an answer per route, and every request it received, with its body.
-const daemon = vi.hoisted(() => ({ answers: new Map<string, unknown>(), requests: [] as string[], bodies: [] as unknown[] }));
+// The daemon as the client sees it: an answer per route, every request it received, with its body, and the stream it
+// feeds.
+const daemon = vi.hoisted(() => ({
+  answers: new Map<string, unknown>(),
+  requests: [] as string[],
+  bodies: [] as unknown[],
+  stream: undefined as StreamHandlers | undefined,
+}));
 vi.mock("../api/transport", () => ({
   isTauri: () => false,
   EVENT_TYPES: [],
@@ -52,7 +59,10 @@ vi.mock("../api/transport", () => ({
       return daemon.answers.has(route) ? { status: 200, body: daemon.answers.get(route) } : { status: 404, body: null };
     },
     requestText: async () => ({ status: 404, text: "" }),
-    stream: () => () => {},
+    stream: (handlers: StreamHandlers) => {
+      daemon.stream = handlers;
+      return () => {};
+    },
   },
 }));
 
@@ -600,6 +610,84 @@ describe("an execution that ran out of quota", () => {
     expect([...panel.querySelectorAll("li")].map(rowTitle)).toEqual([failed.taskName]);
     expect(panel.textContent).not.toContain(spent.taskName);
     expect(panel.textContent).not.toContain("Out of quota");
+  });
+});
+
+// The Out of quota card counts a quota ending as the stream announces it: while the Overview and the Executions screen
+// are shown, the execution's ending reads /stats again once, past the store's debounce and before the next tick of its
+// 5-second poll, and both cards count it, with no reload and neither screen mounted again.
+describe("the Out of quota card", () => {
+  let roots: Root[] = [];
+  let hosts: HTMLElement[] = [];
+
+  beforeAll(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  });
+
+  afterEach(() => {
+    act(() => roots.forEach((root) => root.unmount()));
+    hosts.forEach((host) => host.remove());
+    roots = [];
+    hosts = [];
+    vi.useRealTimers();
+    daemon.answers.clear();
+    daemon.requests.length = 0;
+  });
+
+  /** Lets the stand-in daemon's answers arrive and React render them; the fake clock leaves setImmediate real. */
+  const settle = () => act(() => new Promise<void>((resolve) => setImmediate(resolve)));
+
+  async function mount(node: ReactNode) {
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    hosts.push(host);
+    roots.push(root);
+    await act(async () => root.render(node));
+    return host;
+  }
+
+  type Counter = "counters.outOfQuotaToday" | "counters.failedToday";
+  /** A counter card of a screen, found by its label. */
+  const card = (host: Element, label: Counter) =>
+    [...host.querySelectorAll(".counters .counter")].find((c) => c.querySelector(".counter__label")!.textContent === i18n.t(label))!;
+  const value = (host: Element, label: Counter) => card(host, label).querySelector(".counter__value")!.textContent;
+
+  // The store's sync starts once per module, as the app starts it once: this is the one test of this file that starts it.
+  it("counts a quota ending live on the Overview and the Executions screen, with no reload", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const { stats, events, lastEventId } = getState();
+    const today = { ...stats!, outOfQuotaToday: 2 };
+    daemon.answers.set("/stats", today);
+    try {
+      // The sync's first refresh reads today's counters from the stand-in's /stats, and starts the 5-second poll.
+      startSync();
+      await settle();
+      const overview = await mount(<OverviewScreen onOpenExecution={() => {}} onNewTask={() => {}} onOpenTask={() => {}} />);
+      const executions = await mount(<ExecutionsScreen selectedId={null} onSelect={() => {}} onGoToTasks={() => {}} onSeeHistory={() => {}} />);
+      await settle();
+      const screens = [overview, executions];
+      const shown = (label: Counter) => screens.map((host) => value(host, label));
+      expect(shown("counters.outOfQuotaToday")).toEqual(["2", "2"]);
+      expect(shown("counters.failedToday")).toEqual(["1", "1"]);
+      const cards = screens.map((host) => card(host, "counters.outOfQuotaToday"));
+
+      // A third execution of today ends out of quota: the daemon counts it, and the stream announces its ending.
+      daemon.answers.set("/stats", { ...today, outOfQuotaToday: 3 });
+      daemon.requests.length = 0;
+      await act(async () => daemon.stream!.onEvent(ev("execution.out_of_quota", { executionId: "exec-quota-live", severity: "warning" })));
+      // Past the store's 250 ms debounce, and short of the poll's next tick, 5 seconds after the sync started.
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      await settle();
+
+      expect(shown("counters.outOfQuotaToday")).toEqual(["3", "3"]);
+      // The new count came from the one read of /stats the event started, not from the poll.
+      expect(daemon.requests.filter((r) => r === "GET /stats")).toEqual(["GET /stats"]);
+      // Each card is the one shown before the event: neither screen was mounted again.
+      cards.forEach((c, i) => expect(card(screens[i], "counters.outOfQuotaToday")).toBe(c));
+      expect(shown("counters.failedToday")).toEqual(["1", "1"]);
+    } finally {
+      patchStateForTests({ stats, events, lastEventId });
+    }
   });
 });
 
