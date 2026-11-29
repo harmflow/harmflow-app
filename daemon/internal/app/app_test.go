@@ -7140,7 +7140,7 @@ spec:
 
 // An empty list of notified events or failover triggers is a choice. Saved from the form or as YAML, and duplicated,
 // the file keeps the key and the API's document and effective carry the empty list; an execution then neither notifies
-// nor fails over.
+// nor fails over, and its quota ending ends out of quota.
 func TestEmptyListsAreKept(t *testing.T) {
 	e := newEnv(t)
 	doc, _ := json.Marshal(map[string]any{"apiVersion": "harmflow/v1alpha1", "kind": "Task",
@@ -7185,7 +7185,7 @@ func TestEmptyListsAreKept(t *testing.T) {
 	e.idle("form-empty")
 	e.claude.setScript(func(ports.RunRequest) string { return "echo 'END quota'" })
 	r, _ = e.app.RunTask("yaml-empty")
-	x := e.wait(r.ExecutionID, domain.StatusFailed)
+	x := e.wait(r.ExecutionID, domain.StatusOutOfQuota)
 	e.idle("yaml-empty")
 	if len(x.Attempts) != 1 || x.HarnessSwitches != 0 {
 		t.Errorf("quota failed over with no trigger chosen: %d attempts, %d switches", len(x.Attempts), x.HarnessSwitches)

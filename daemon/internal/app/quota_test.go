@@ -489,10 +489,11 @@ func TestQuotaShareNeverEndsARunningAttempt(t *testing.T) {
 }
 
 // harmflow-app#977: a Claude Code session whose usage an admin disabled, replayed from the stream Claude Code 2.1.309
-// printed and read by the Claude Code adapter, is not retried and does not wait for its reset. With a fallback that
-// does not fail over on quota, the execution fails after that one attempt with the CLI's message; with no fallback, it
-// ends out of quota as having no alternative, the CLI's message as the detail. The rate limit's short wait and single
-// retry make a retry show as a second attempt and a harness.rate_limited event, not as a test waiting for the reset.
+// printed and read by the Claude Code adapter, is not retried and does not wait for its reset. Whether its fallback
+// does not fail over on quota or it has no fallback, the execution ends out of quota after that one attempt as having
+// no alternative, the CLI's message as the detail: leaving quota out of fallback.on only declines to switch harnesses.
+// The rate limit's short wait and single retry make a retry show as a second attempt and a harness.rate_limited event,
+// not as a test waiting for the reset.
 func TestAdminDisabledUsageFailsAtOnce(t *testing.T) {
 	const message = "Your usage allocation has been disabled by your admin · run /usage-credits to ask your admin for a higher limit"
 	const rateLimit = "  execution:\n    rateLimit:\n      maxRetries: 1\n      initialWaitSeconds: 1\n      maxWaitSeconds: 1\n"
@@ -503,11 +504,11 @@ func TestAdminDisabledUsageFailsAtOnce(t *testing.T) {
 	script := "cat '" + strings.ReplaceAll(fixture, "'", `'\''`) + "'; exit 1"
 	cases := []struct {
 		name, extra string
-		key         string // the execution's error key; none for the CLI's own message
+		key         string // the execution's error key
 		status      domain.ExecutionStatus
 	}{
-		{"failover off", "    fallback:\n      on: [harness_unavailable]\n      candidates:\n        - provider: codex\n" + rateLimit, "",
-			domain.StatusFailed},
+		{"failover off", "    fallback:\n      on: [harness_unavailable]\n      candidates:\n        - provider: codex\n" + rateLimit,
+			"no_alternative_harness_detail", domain.StatusOutOfQuota},
 		{"no next harness", rateLimit, "no_alternative_harness_detail", domain.StatusOutOfQuota},
 	}
 	for _, c := range cases {

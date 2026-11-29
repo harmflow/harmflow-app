@@ -62,6 +62,8 @@ type FailoverInput struct {
 
 // DecideAfterAttempt applies the failover rule: quota and an unavailable harness fail over along the chain, a
 // temporary rate limit retries on the same harness, and network failures, timeouts, and task errors never fail over.
+// A quota ending that fallback.on does not fail over on has no alternative, as one at the chain's end has: leaving
+// quota out only declines to switch harnesses, and never turns the quota ending into a failure.
 func DecideAfterAttempt(in FailoverInput) Action {
 	switch in.End.Class {
 	case ClassNone:
@@ -77,6 +79,9 @@ func DecideAfterAttempt(in FailoverInput) Action {
 			trigger = FallbackOnUnavailable
 		}
 		if !contains(in.FallbackOn, trigger) {
+			if in.End.Class == ClassQuotaExhausted {
+				return ActionNoAlternative
+			}
 			return ActionFail
 		}
 		if !in.HasNextCandidate || in.Switches >= in.MaxSwitches {
