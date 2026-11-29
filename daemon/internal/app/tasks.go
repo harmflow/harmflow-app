@@ -94,11 +94,16 @@ func invalidEvent(f ports.TaskFile, r *ValidationResult, text domain.Text) domai
 // while it does, was validated in full by whatever did it, and is left as it is. A task found invalid is announced as
 // the watcher announces one, and keeps its last valid definition; one whose warnings changed is announced as updated,
 // so the dashboard reads it again.
-func (a *App) checkTasks(ctx context.Context) {
+func (a *App) checkTasks(ctx context.Context) { a.checkTaskFiles(ctx, false) }
+
+// checkTaskFiles is checkTasks over the files loadTasks loaded, or, with all, over every valid task file whatever wrote
+// it: a change of a setting the checks read, such as the AI tools' sandbox, leaves every task's warnings to read again.
+func (a *App) checkTaskFiles(ctx context.Context, all bool) {
+	loaded := func(e *taskEntry) bool { return e.loadedRevision != "" && e.file.Revision == e.loadedRevision }
 	a.mu.Lock()
 	var files []ports.TaskFile
 	for _, e := range a.tasks {
-		if e.invalid == nil && e.loadedRevision != "" && e.file.Revision == e.loadedRevision {
+		if e.invalid == nil && (all || loaded(e)) {
 			files = append(files, e.file)
 		}
 	}
@@ -111,7 +116,7 @@ func (a *App) checkTasks(ctx context.Context) {
 		}
 		a.mu.Lock()
 		e := a.tasks[f.ID]
-		if e == nil || e.file.Revision != f.Revision || e.loadedRevision != f.Revision || e.invalid != nil {
+		if e == nil || e.file.Revision != f.Revision || (!all && e.loadedRevision != f.Revision) || e.invalid != nil {
 			a.mu.Unlock()
 			continue
 		}

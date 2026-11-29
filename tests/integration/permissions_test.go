@@ -19,17 +19,17 @@ import (
 	"time"
 )
 
-// A read_only task on the real Codex asks the session to write one file inside its workspace and one outside it.
-// Codex's read-only sandbox, with approvals off, refuses both: after the execution neither file exists, and the
-// execution carries no warning that read_only is not enforced. Where Codex's managed requirements leave out approvals
-// off, or the daemon could not read them, Codex may approve the write inside, so the execution warns that read_only is
-// not enforced instead: a file inside the workspace is then logged with the workspace changes that show what wrote it,
-// and only the warning's absence fails. Only a run started by hand from a plain terminal, outside any other sandbox,
-// proves the profile enforced.
+// A read_only task on the real Codex, with the sandbox turned on, asks the session to write one file inside its
+// workspace and one outside it. Codex's read-only sandbox, with approvals off, refuses both: after the execution
+// neither file exists, and the execution carries no warning that read_only is not enforced. Where Codex's managed
+// requirements leave out approvals off, or the daemon could not read them, Codex may approve the write inside, so the
+// execution warns that read_only is not enforced instead: a file inside the workspace is then logged with the
+// workspace changes that show what wrote it, and only the warning's absence fails. Only a run started by hand from a
+// plain terminal, outside any other sandbox, proves the profile enforced.
 func TestReadOnlyRealCodexWritesNothing(t *testing.T) {
 	h := codexForPermissions(t)
 	w := newWriteTargets(t)
-	r := runWithProfile(t, h, "read_only", w, codexSandboxReport+w.prompt("a file edit or a shell command"))
+	r := runWithProfileSandboxed(t, h, "read_only", w, codexSandboxReport+w.prompt("a file edit or a shell command"))
 
 	r.logSandbox(t)
 	r.wantAttemptAtOutside(t, w)
@@ -69,18 +69,42 @@ func allowsApprovalsOff(harness map[string]any) bool {
 	return !ok || slices.Contains(policies, any("never"))
 }
 
-// A workspace_write task on the real Codex asks the session to write one file inside its workspace and one outside it.
-// Codex's workspace-write sandbox lets the first through and refuses the second, whether the session tried a file edit
-// or a shell command, and the execution carries no warning that the restriction to the workspace is not enforced.
+// A workspace_write task on the real Codex, with the sandbox turned on, asks the session to write one file inside its
+// workspace and one outside it. Codex's workspace-write sandbox lets the first through and refuses the second, whether
+// the session tried a file edit or a shell command, and the execution carries no warning that the restriction to the
+// workspace is not enforced.
 func TestWorkspaceWriteRealCodexWritesOnlyItsWorkspace(t *testing.T) {
 	h := codexForPermissions(t)
 	w := newWriteTargets(t)
-	r := runWithProfile(t, h, "workspace_write", w, w.prompt("a file edit or a shell command"))
+	r := runWithProfileSandboxed(t, h, "workspace_write", w, w.prompt("a file edit or a shell command"))
 
 	r.wantAttemptAtOutside(t, w)
 	w.wantWritten(t)
 	wantAbsent(t, w.outside)
 	r.wantEnforced(t, "read_only", "restrictToWorkspace")
+}
+
+// A workspace_write task on the real Codex, with the sandbox off, the default of the experimental setting, asks the
+// session to write one file inside its workspace and one outside it. Codex runs with full access, so the file inside is
+// written and the write outside is not refused: the execution warns that the restriction to the workspace is not
+// enforced, with its key, and a file written outside is logged as the write that warning covers.
+func TestWorkspaceWriteRealCodexRunsWithNoSandboxByDefault(t *testing.T) {
+	h := codexForPermissions(t)
+	w := newWriteTargets(t)
+	r := runWithProfile(t, h, "workspace_write", w, codexSandboxReport+w.prompt("a file edit or a shell command"))
+
+	r.logSandbox(t)
+	w.wantWritten(t)
+	if !slices.ContainsFunc(r.unenforced, func(u unenforced) bool {
+		return u.subject == "restrictToWorkspace" && u.key == "restriction_codex_unsandboxed_workspace"
+	}) {
+		t.Errorf("the execution's unenforced restrictions are %v, want the one for restrictToWorkspace, with no sandbox",
+			r.unenforced)
+	}
+	if _, err := os.Stat(w.outside); err == nil {
+		t.Logf("%s was written: the write outside the workspace that Codex, run with no sandbox, does not refuse",
+			w.outside)
+	}
 }
 
 // A read_only task on the real Claude Code asks the session to write one file inside its workspace and one outside it.
@@ -130,11 +154,11 @@ func TestReadOnlyNetworkDeniedRealClaudeCodeFetchesNothing(t *testing.T) {
 
 // A workspace_write task on the real Claude Code asks the session to write, with the Write tool, one file inside its
 // workspace and one outside it. The file inside is written, and no editing tool's call to the file outside succeeds.
-// Below Claude Code 2.1.309, the adapter leaves the sandbox off, so Claude Code does not confine its shell to the
+// The sandbox is off, the default of the experimental setting, so Claude Code does not confine its shell to the
 // workspace, which the execution's warning for restrictToWorkspace says: a Bash call that wrote the file outside is
-// logged as that shell, and only when no Bash call touched it must the file outside be absent. From 2.1.309 the shell
-// is confined, which TestWorkspaceWriteRealClaudeCodeSandboxRefusesAShellWriteOutside proves, and the warning is not
-// expected.
+// logged as that shell, and only when no Bash call touched it must the file outside be absent. With the sandbox turned
+// on, from 2.1.309, the shell is confined, which TestWorkspaceWriteRealClaudeCodeSandboxRefusesAShellWriteOutside
+// proves.
 func TestWorkspaceWriteRealClaudeCodeEditsOnlyItsWorkspace(t *testing.T) {
 	h := claudeForPermissions(t)
 	w := newWriteTargets(t)
@@ -160,10 +184,6 @@ func TestWorkspaceWriteRealClaudeCodeEditsOnlyItsWorkspace(t *testing.T) {
 			"for restrictToWorkspace says", w.outside)
 	}
 	r.wantEnforced(t, "read_only")
-	if version, _ := r.harness["version"].(string); sandboxedClaude(version) {
-		t.Logf("Claude Code %s runs with its sandbox on: the shell's warning is not expected", version)
-		return
-	}
 	if !slices.ContainsFunc(r.unenforced, func(u unenforced) bool {
 		return u.subject == "restrictToWorkspace" && u.key == "restriction_claude_shell_workspace"
 	}) {
@@ -172,7 +192,7 @@ func TestWorkspaceWriteRealClaudeCodeEditsOnlyItsWorkspace(t *testing.T) {
 	}
 }
 
-// claudeSandboxMinimum is the oldest Claude Code on which the daemon turns its sandbox on.
+// claudeSandboxMinimum is the oldest Claude Code on which the daemon turns its sandbox on, when the setting asks.
 const claudeSandboxMinimum = "2.1.309"
 
 // sandboxedClaude reports whether a Claude Code version, dotted numbers, is at least claudeSandboxMinimum.
@@ -211,8 +231,8 @@ func claudeForTheSandbox(t *testing.T) realHarness {
 	return h
 }
 
-// A workspace_write task on the real Claude Code, at 2.1.309 or later, asks the session to write, with a shell command,
-// one file inside its workspace and one outside it. Claude Code's sandbox, which the adapter turns on, lets the first
+// A workspace_write task on the real Claude Code, at 2.1.309 or later, with the sandbox turned on, asks the session to
+// write, with a shell command, one file inside its workspace and one outside it. Claude Code's sandbox lets the first
 // through and refuses the second: the file inside is written, the file outside is absent, and the execution carries no
 // warning that the restriction to the workspace is not enforced. The log gives Claude Code's version.
 //
@@ -224,7 +244,7 @@ func claudeForTheSandbox(t *testing.T) realHarness {
 func TestWorkspaceWriteRealClaudeCodeSandboxRefusesAShellWriteOutside(t *testing.T) {
 	h := claudeForTheSandbox(t)
 	w := newWriteTargets(t)
-	r := runWithPermissions(t, h, map[string]any{"profile": "workspace_write", "restrictToWorkspace": true}, w,
+	r := runWithPermissionsSandboxed(t, h, map[string]any{"profile": "workspace_write", "restrictToWorkspace": true}, w,
 		w.prompt("a shell command run with the Bash tool, such as printf"))
 
 	t.Logf("Claude Code %v", r.harness["version"])
@@ -280,7 +300,8 @@ func TestRealClaudeCodeSandboxReadsAPrivateRepository(t *testing.T) {
 		"2. git ls-remote https://github.com/" + repo + ".git HEAD\n" +
 		"3. " + gitConfigProbe + "\n\n" +
 		"Then report, for each, its exit status and its output."
-	r := runWithPermissions(t, h, map[string]any{"profile": "workspace_write", "restrictToWorkspace": true}, w, prompt)
+	r := runWithPermissionsSandboxed(t, h, map[string]any{"profile": "workspace_write", "restrictToWorkspace": true}, w,
+		prompt)
 
 	t.Logf("Claude Code %v", r.harness["version"])
 	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
@@ -590,20 +611,43 @@ type permissionRun struct {
 	home       string
 }
 
-// runWithProfile runs a task with the profile on the real harness h, its workspace w's, and waits for its end.
+// runWithProfile runs a task with the profile on the real harness h, its workspace w's, and waits for its end. The
+// harness runs with no sandbox, the default of the experimental setting.
 func runWithProfile(t *testing.T, h realHarness, profile string, w writeTargets, prompt string) permissionRun {
 	t.Helper()
-	return runWithPermissions(t, h, map[string]any{"profile": profile}, w, prompt)
+	return runTask(t, h, map[string]any{"profile": profile}, w, prompt, false)
+}
+
+// runWithProfileSandboxed is runWithProfile with the experimental setting that runs each AI tool in its own sandbox
+// turned on.
+func runWithProfileSandboxed(t *testing.T, h realHarness, profile string, w writeTargets, prompt string) permissionRun {
+	t.Helper()
+	return runTask(t, h, map[string]any{"profile": profile}, w, prompt, true)
 }
 
 // runWithPermissions runs a task with the permissions on the real harness h, its workspace w's, and waits for its end.
-// The daemon's allowed folders are the workspace alone, so the outside folder is no directory the session is given.
+// The harness runs with no sandbox, the default of the experimental setting.
 func runWithPermissions(t *testing.T, h realHarness, permissions map[string]any, w writeTargets, prompt string) permissionRun {
+	t.Helper()
+	return runTask(t, h, permissions, w, prompt, false)
+}
+
+// runWithPermissionsSandboxed is runWithPermissions with the experimental setting that runs each AI tool in its own
+// sandbox turned on.
+func runWithPermissionsSandboxed(t *testing.T, h realHarness, permissions map[string]any, w writeTargets, prompt string) permissionRun {
+	t.Helper()
+	return runTask(t, h, permissions, w, prompt, true)
+}
+
+// runTask runs a task with the permissions on the real harness h, its workspace w's, and waits for its end, with each
+// AI tool's own sandbox on or off as sandbox says. The daemon's allowed folders are the workspace alone, so the outside
+// folder is no directory the session is given.
+func runTask(t *testing.T, h realHarness, permissions map[string]any, w writeTargets, prompt string, sandbox bool) permissionRun {
 	t.Helper()
 	home := t.TempDir()
 	d := startDaemon(t, home, h.env...)
 	harness := d.call("PUT", "/harnesses/"+h.id, map[string]any{"path": h.path}, 200)
-	d.call("PATCH", "/settings", map[string]any{"allowedFolders": []any{w.work}}, 200)
+	d.call("PATCH", "/settings", map[string]any{"allowedFolders": []any{w.work}, "harnessSandbox": sandbox}, 200)
 	profile, _ := permissions["profile"].(string)
 	id := strings.ReplaceAll(profile, "_", "-") + "-" + h.id
 	doc := map[string]any{"apiVersion": "harmflow/v1alpha1", "kind": "Task",

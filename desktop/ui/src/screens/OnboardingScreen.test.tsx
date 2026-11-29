@@ -60,6 +60,7 @@ const fresh: Settings = {
   onboardingCompleted: false,
   quota: {},
   systemPrompt: "",
+  harnessSandbox: false,
 };
 
 let root: Root | undefined;

@@ -420,6 +420,7 @@ describe("the sidebar's gauges", () => {
     onboardingCompleted: true,
     quota: {},
     systemPrompt: "",
+    harnessSandbox: false,
   };
 
   beforeEach(() => {

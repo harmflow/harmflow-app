@@ -115,6 +115,7 @@ const saved: Settings = {
   onboardingCompleted: true,
   quota: {},
   systemPrompt: "",
+  harnessSandbox: false,
 };
 
 let root: Root | undefined;
@@ -557,6 +558,34 @@ describe("the AI tools section's quota shares", () => {
 // harmflow-app#849: the general system prompt's field, in the AI tools section. What the daemon does with the text —
 // its bounds, its default, and its delivery to each session — is app › TestSystemPrompt* and
 // app › TestEveryAttemptReceivesTheGeneralSystemPrompt's.
+describe("the Experimental section's sandbox item", () => {
+  const toggle = () => host!.querySelector<HTMLInputElement>("#settings-harness-sandbox")!;
+
+  it("is listed under Execution, and shows the item off on a fresh installation, with its label and help", async () => {
+    await open("experimental");
+    const group = host!.querySelector("#settings-group-agents")!.closest(".settings-nav__group")!;
+    expect([...group.querySelectorAll(".nav__label")].map(text)).toContain("Experimental");
+    expect(text(host!.querySelector("#settings-section-title"))).toBe("Experimental");
+    expect(panel("AI tool sandboxes")).not.toBeNull();
+    const row = settingRow("Run each AI tool in its own sandbox")!;
+    expect(text(row.querySelector(".field__hint"))).toBe(enUS.settings.harnessSandboxHint);
+    expect(toggle().checked).toBe(false);
+  });
+
+  it("sends the change alone when turned on, and again when turned off", async () => {
+    await open("experimental");
+    await click(toggle());
+    expect(updates().map((r) => r.body)).toStrictEqual([{ harnessSandbox: true }]);
+    expect(daemon.settings.harnessSandbox).toBe(true);
+    expect(toggle().checked).toBe(true);
+
+    daemon.requests.length = 0;
+    await click(toggle());
+    expect(updates().map((r) => r.body)).toStrictEqual([{ harnessSandbox: false }]);
+    expect(toggle().checked).toBe(false);
+  });
+});
+
 describe("the AI tools section's general system prompt", () => {
   const area = () => host!.querySelector<HTMLTextAreaElement>("#settings-system-prompt")!;
   const save = () => area().closest(".row-list")!.querySelector<HTMLButtonElement>(".inline-actions button")!;

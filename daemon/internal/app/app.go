@@ -262,6 +262,10 @@ type App struct {
 	// redetect holds the pass of detection RedetectHarnesses asked for, which redetectLoop has not started yet: one at
 	// most, so requests made while a pass runs ask for a single pass after it.
 	redetect chan struct{}
+	// recheck holds the check of every valid task's warnings that a change of the sandbox setting asked for, which
+	// redetectLoop has not started yet: one at most, as redetect holds, so changes made while a check runs ask for a
+	// single check after it.
+	recheck chan struct{}
 	// announceMu orders harness checks before daemon.stopping: a detection holds it for reading while it decides to
 	// announce and announces, and Stop holds it for writing to announce the stop, so a detection an API request or an
 	// execution started either announces first or sees the daemon stopping and announces nothing.
@@ -335,7 +339,7 @@ func New(d Deps) (*App, error) {
 		adapters: map[string]ports.HarnessAdapter{}, quotas: map[string]quotaReading{},
 		quotaFailures: map[string]quotaFailure{}, quotaReads: map[string]*sync.Mutex{},
 		signIns: map[signInKey]*signInState{}, tokens: map[string]*tokenRecord{}, records: map[string]*recordLock{},
-		redetect: make(chan struct{}, 1), ShutdownRequested: make(chan struct{}), stopBegun: make(chan struct{}),
+		redetect: make(chan struct{}, 1), recheck: make(chan struct{}, 1), ShutdownRequested: make(chan struct{}), stopBegun: make(chan struct{}),
 	}
 	for _, h := range d.Harnesses {
 		a.adapters[h.ID()] = h

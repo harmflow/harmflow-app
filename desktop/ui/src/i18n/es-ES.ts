@@ -477,6 +477,14 @@ export const esES: Resources = {
       "el sandbox de Codex no limita los programas que inicia su shell; las listas de programas personalizadas no se aplican",
     restriction_codex_read_only:
       "los requisitos administrados de Codex no permiten su sandbox de solo lectura con las aprobaciones desactivadas, o no se pudieron leer, así que Codex puede aprobar un cambio en un archivo del espacio de trabajo; la sesión puede cambiar archivos de su espacio de trabajo",
+    restriction_codex_unsandboxed_read_only:
+      "Codex se ejecuta sin su sandbox, así que no rechaza las escrituras de la sesión; el perfil de solo lectura no se aplica",
+    restriction_codex_unsandboxed_workspace:
+      "Codex se ejecuta sin su sandbox, así que no limita las escrituras al espacio de trabajo y a las carpetas añadidas",
+    restriction_codex_unsandboxed_writable_paths:
+      "Codex se ejecuta sin su sandbox, así que no limita las escrituras al espacio de trabajo y a las rutas de escritura personalizadas",
+    restriction_codex_unsandboxed_network:
+      "Codex se ejecuta sin su sandbox, así que no bloquea el acceso a la red",
     restriction_antigravity_tool_lists:
       "Antigravity CLI no admite listas de herramientas permitidas o denegadas; las listas personalizadas no se aplican",
     restriction_antigravity_read_paths:
@@ -1580,6 +1588,7 @@ export const esES: Resources = {
       daemon: "Daemon",
       storage: "Almacenamiento",
       security: "Seguridad",
+      experimental: "Experimental",
       about: "Acerca de",
     },
     sectionList: "Secciones de los ajustes",
@@ -1619,6 +1628,7 @@ export const esES: Resources = {
       },
     },
     subheads: {
+      sandbox: "Sandbox de las herramientas de IA",
       executions: "Ejecuciones",
       language: "Idioma",
       zoom: "Zoom",
@@ -1667,6 +1677,9 @@ export const esES: Resources = {
     systemPromptCountAtLimit: "{{used}} / {{limit}} · límite alcanzado",
     systemPromptCountOver: "{{used}} / {{limit}} · por encima del límite",
     systemPromptTooLong: "El texto supera el límite de {{limit}} caracteres. Acórtalo para guardarlo.",
+    harnessSandbox: "Ejecutar cada herramienta de IA en su propio sandbox",
+    harnessSandboxHint:
+      "Activa el sandbox de Codex en todos los perfiles de permisos y, desde Claude Code 2.1.309, el sandbox de Claude Code alrededor del shell de una tarea restringida a su espacio de trabajo. Desactivado por defecto: dentro del sandbox de Claude Code git no puede autenticarse en GitHub, así que una tarea de GitHub no puede hacer fetch ni push allí. Desactivado, cada restricción que una herramienta de IA no aplica genera un aviso. Se aplica a los intentos que empiecen después del cambio.",
     showRestrictionWarnings: "Mostrar avisos de restricción",
     showRestrictionWarningsHint:
       "Muestra un aviso en el detalle de una ejecución por cada restricción que la herramienta de IA no aplica. La pestaña Eventos las lista de todos modos.",

@@ -175,6 +175,7 @@ const settings: Settings = {
   onboardingCompleted: true,
   quota: {},
   systemPrompt: "",
+  harnessSandbox: false,
 };
 
 beforeAll(async () => {
@@ -1864,7 +1865,7 @@ describe("settings sections", () => {
     }));
     expect(groups).toEqual([
       { heading: "Interface", sections: ["Geral", "Aparência", "Notificações", "Atalhos"] },
-      { heading: "Execução", sections: ["Ferramentas de IA", "Caminhos"] },
+      { heading: "Execução", sections: ["Ferramentas de IA", "Caminhos", "Experimental"] },
       { heading: "Este computador", sections: ["Daemon", "Armazenamento", "Segurança"] },
     ]);
     expect(nav.lastElementChild!.textContent).toBe("Sobre");

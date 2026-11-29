@@ -107,6 +107,37 @@ func TestKeepTrayOnQuitIsOffByDefaultAndKeepsAPatch(t *testing.T) {
 	}
 }
 
+// harmflow-app#1163: the AI tools' own sandboxes are an experimental setting, off on a fresh data folder. A patch turns
+// them on, another change leaves them on, a restart keeps them, and a patch turns them off again.
+func TestHarnessSandboxIsOffByDefaultAndKeepsAPatch(t *testing.T) {
+	e := newEnv(t)
+	if got := e.app.GetSettings().HarnessSandbox; got {
+		t.Fatalf("GetSettings().HarnessSandbox = %v on a fresh data folder, want false", got)
+	}
+	if e.app.harnessSandbox() {
+		t.Fatalf("harnessSandbox() = true on a fresh data folder, want false")
+	}
+	on := true
+	v, err := e.app.UpdateSettings(SettingsPatch{HarnessSandbox: &on})
+	if err != nil || !v.HarnessSandbox {
+		t.Fatalf("UpdateSettings(harnessSandbox: true) = harnessSandbox %v, %v, want true, nil", v.HarnessSandbox, err)
+	}
+	lang := "pt-BR"
+	if v, err := e.app.UpdateSettings(SettingsPatch{Language: &lang}); err != nil || !v.HarnessSandbox {
+		t.Errorf("UpdateSettings(language) = harnessSandbox %v, %v, want true, nil", v.HarnessSandbox, err)
+	}
+
+	e = e.restart(t)
+	if !e.app.GetSettings().HarnessSandbox || !e.app.harnessSandbox() {
+		t.Errorf("GetSettings().HarnessSandbox, harnessSandbox() = %v, %v after a restart, want true, true",
+			e.app.GetSettings().HarnessSandbox, e.app.harnessSandbox())
+	}
+	off := false
+	if v, err := e.app.UpdateSettings(SettingsPatch{HarnessSandbox: &off}); err != nil || v.HarnessSandbox {
+		t.Errorf("UpdateSettings(harnessSandbox: false) = harnessSandbox %v, %v, want false, nil", v.HarnessSandbox, err)
+	}
+}
+
 // harmflow-app#525: the language setting takes the three official languages and the choice to follow the system's,
 // and refuses any other language with settings_language_invalid, leaving the saved language as it was.
 func TestLanguageSettingTakesOnlyTheOfficialLanguages(t *testing.T) {

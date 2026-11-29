@@ -401,15 +401,17 @@ func (r configRequirements) managed() *ports.ManagedRequirements {
 	}
 }
 
-// The settings Prepare runs Codex with: an approval policy under which no command waits for an approval, and the
-// sandbox modes it maps the permission profiles to.
+// The settings Prepare runs Codex with: an approval policy under which no command waits for an approval, the sandbox
+// modes it maps the permission profiles to when the request turns the sandbox on, and the mode of every profile when
+// it does not.
 const (
 	approvalPolicy        = "never"
 	sandboxReadOnly       = "read-only"
 	sandboxWorkspaceWrite = "workspace-write"
+	sandboxFullAccess     = "danger-full-access"
 )
 
-var sandboxModes = []string{sandboxReadOnly, sandboxWorkspaceWrite}
+var sandboxModes = []string{sandboxReadOnly, sandboxWorkspaceWrite, sandboxFullAccess}
 
 // disallowed says which of the settings HarmFlow runs Codex with the requirements do not allow, and what they allow
 // instead; found is false when they allow every one.
@@ -666,8 +668,13 @@ func (a *Adapter) Prepare(info ports.HarnessInfo, req ports.RunRequest) (ports.I
 	perm := req.Permissions
 	network := perm.Network != domain.NetworkDeny
 	dirs := append([]string{}, req.AdditionalDirs...)
-	switch perm.Profile {
-	case domain.ProfileReadOnly:
+	switch {
+	case !req.Sandbox:
+		// With the sandbox off, the default, every profile runs with no sandbox, and what it asks that only the sandbox
+		// enforces is reported as not enforced.
+		thread["sandbox"] = sandboxFullAccess
+		restrictions = append(restrictions, unsandboxedRestrictions(perm, network)...)
+	case perm.Profile == domain.ProfileReadOnly:
 		thread["sandbox"] = sandboxReadOnly
 		restrictions = append(restrictions, readOnlyRestriction(info.ManagedRequirements),
 			ports.Restriction{Name: "network", Enforced: true,
@@ -694,25 +701,10 @@ func (a *Adapter) Prepare(info ports.HarnessInfo, req ports.RunRequest) (ports.I
 		}
 		if perm.Profile == domain.ProfileCustom {
 			dirs = append(dirs, perm.Custom.WritablePaths...)
-			if len(perm.Custom.AllowedTools) > 0 || len(perm.Custom.DeniedTools) > 0 {
-				restrictions = append(restrictions, ports.Restriction{Name: "tool_allowlist", Enforced: false,
-					Text: domain.T("restriction_codex_tool_lists",
-						"Codex has no per-tool allow or deny list; the custom tool lists are not enforced")})
-			}
-			// HarmFlow applies no control of Codex's own to the programs its shell starts, so the lists are accepted and
-			// reported, never passed on.
-			if perm.Custom.HasProgramLists() {
-				restrictions = append(restrictions, ports.Restriction{Name: "program_lists", Enforced: false,
-					Text: domain.T("restriction_codex_program_lists",
-						"Codex's sandbox does not limit the programs its shell starts; the custom program lists are not enforced")})
-			}
-			// The read paths are never writable roots, where the sandbox would let the session write.
-			if len(perm.Custom.ReadablePaths) > 0 {
-				restrictions = append(restrictions, ports.Restriction{Name: "readablePaths", Enforced: false,
-					Text: domain.T("restriction_codex_read_paths",
-						"Codex's sandbox lets the session read any file; the custom read paths are not enforced")})
-			}
 		}
+	}
+	if perm.Profile == domain.ProfileCustom {
+		restrictions = append(restrictions, customListRestrictions(perm.Custom)...)
 	}
 	if req.ExecutionDir != "" {
 		dirs = append(dirs, req.ExecutionDir)
@@ -725,8 +717,9 @@ func (a *Adapter) Prepare(info ports.HarnessInfo, req ports.RunRequest) (ports.I
 			roots = append(roots, d)
 		}
 	}
-	// The read-only sandbox writes nowhere, so its writable roots stay empty, as `--add-dir` left them.
-	if len(roots) > 0 && perm.Profile != domain.ProfileReadOnly {
+	// The read-only sandbox writes nowhere, so its writable roots stay empty, as `--add-dir` left them; with no sandbox
+	// there is no writable root to set.
+	if len(roots) > 0 && req.Sandbox && perm.Profile != domain.ProfileReadOnly {
 		config["sandbox_workspace_write.writable_roots"] = roots
 	}
 	if len(config) > 0 {
@@ -754,6 +747,63 @@ func (a *Adapter) Prepare(info ports.HarnessInfo, req ports.RunRequest) (ports.I
 		}
 	}
 	return inv, p, nil
+}
+
+// unsandboxedRestrictions are what a profile asks that Codex, run with no sandbox, does not enforce: a read_only task's
+// refused writes, a workspace_write task's confinement to its workspace, a custom profile's to its writable paths, and
+// a denied network. Codex enforces each only through its sandbox.
+func unsandboxedRestrictions(perm domain.Permissions, network bool) []ports.Restriction {
+	var out []ports.Restriction
+	switch perm.Profile {
+	case domain.ProfileReadOnly:
+		out = append(out, ports.Restriction{Name: "read_only", Enforced: false,
+			Text: domain.T("restriction_codex_unsandboxed_read_only",
+				"Codex runs without its sandbox, so it does not refuse the session's writes; the read-only profile is not enforced")})
+	case domain.ProfileCustom:
+		out = append(out, ports.Restriction{Name: "writablePaths", Enforced: false,
+			Text: domain.T("restriction_codex_unsandboxed_writable_paths",
+				"Codex runs without its sandbox, so it does not confine writes to the workspace and the custom writable paths")})
+	default:
+		if perm.RestrictToWorkspace == nil || *perm.RestrictToWorkspace {
+			out = append(out, ports.Restriction{Name: "restrictToWorkspace", Enforced: false,
+				Text: domain.T("restriction_codex_unsandboxed_workspace",
+					"Codex runs without its sandbox, so it does not confine writes to the workspace and the added directories")})
+		}
+	}
+	if !network {
+		out = append(out, ports.Restriction{Name: "network", Enforced: false,
+			Text: domain.T("restriction_codex_unsandboxed_network",
+				"Codex runs without its sandbox, so it does not block network access")})
+	}
+	return out
+}
+
+// customListRestrictions are a custom profile's lists that Codex has no control for, whether or not its sandbox runs:
+// the tool lists, the program lists, and the read paths.
+func customListRestrictions(c *domain.CustomPermissions) []ports.Restriction {
+	if c == nil {
+		return nil
+	}
+	var out []ports.Restriction
+	if len(c.AllowedTools) > 0 || len(c.DeniedTools) > 0 {
+		out = append(out, ports.Restriction{Name: "tool_allowlist", Enforced: false,
+			Text: domain.T("restriction_codex_tool_lists",
+				"Codex has no per-tool allow or deny list; the custom tool lists are not enforced")})
+	}
+	// HarmFlow applies no control of Codex's own to the programs its shell starts, so the lists are accepted and
+	// reported, never passed on.
+	if c.HasProgramLists() {
+		out = append(out, ports.Restriction{Name: "program_lists", Enforced: false,
+			Text: domain.T("restriction_codex_program_lists",
+				"Codex's sandbox does not limit the programs its shell starts; the custom program lists are not enforced")})
+	}
+	// The read paths are never writable roots, where the sandbox would let the session write.
+	if len(c.ReadablePaths) > 0 {
+		out = append(out, ports.Restriction{Name: "readablePaths", Enforced: false,
+			Text: domain.T("restriction_codex_read_paths",
+				"Codex's sandbox lets the session read any file; the custom read paths are not enforced")})
+	}
+	return out
 }
 
 // readOnlyRestriction is the read_only profile's restriction: enforced only when Codex's managed requirements, as

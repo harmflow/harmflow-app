@@ -863,7 +863,7 @@ func (r *run) runAttempt(ctx context.Context, ad ports.HarnessAdapter, info port
 		ExecutionID: r.x.ID, TaskID: r.x.TaskID, Attempt: n, Prompt: r.eff.Spec.Prompt,
 		Context: sessionContext(general, r.harmflowContext(n, prev)), Agents: agents, Skills: skills, Model: p.Model, Effort: p.Effort,
 		KeepSession: p.KeepsSession(), WorkDir: r.work, AdditionalDirs: r.extra, Permissions: r.permissions(), ExecutionDir: r.dir,
-		Env: r.env(),
+		Env: r.env(), Sandbox: a.harnessSandbox(),
 	}
 	if capped {
 		req.MaxCostUSD = capUSD

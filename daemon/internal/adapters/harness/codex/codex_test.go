@@ -249,7 +249,7 @@ func TestUnknownFlagsAreTakenAsThere(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	a := &Adapter{Home: t.TempDir()}
 	perm := *domain.TaskDocument{}.Effective().Spec.Permissions
-	req := ports.RunRequest{WorkDir: "/w", Permissions: perm, AdditionalDirs: []string{"/repo"}, Prompt: "do it"}
+	req := ports.RunRequest{Sandbox: true, WorkDir: "/w", Permissions: perm, AdditionalDirs: []string{"/repo"}, Prompt: "do it"}
 	unknown := ports.HarnessInfo{Path: "/bin/codex", Detected: true, Features: map[string]bool{}, FeaturesUnknown: true,
 		UnknownFeatures: map[string]bool{"app-server": true}}
 	inv, out, err := a.Prepare(unknown, req)
@@ -634,13 +634,14 @@ func TestParseRateLimit(t *testing.T) {
 	}
 }
 
-// Codex's sandbox enforces the workspace and the network; per-tool lists it cannot enforce are named.
+// With the sandbox turned on, Codex's sandbox enforces the workspace and the network; per-tool lists it cannot enforce
+// are named.
 func TestPrepareSandbox(t *testing.T) {
 	a := &Adapter{Home: t.TempDir()}
 	info := ports.HarnessInfo{Path: "/bin/codex", Features: map[string]bool{"--add-dir": true, "--ephemeral": true}}
 	perm := *domain.TaskDocument{}.Effective().Spec.Permissions
 	perm.Network = domain.NetworkDeny
-	inv, out, err := a.Prepare(info, ports.RunRequest{WorkDir: "/w", Permissions: perm, ExecutionDir: "/x",
+	inv, out, err := a.Prepare(info, ports.RunRequest{Sandbox: true, WorkDir: "/w", Permissions: perm, ExecutionDir: "/x",
 		AdditionalDirs: []string{"/repo"}, Prompt: "do it", Model: "gpt-x", Effort: "high"})
 	if err != nil {
 		t.Fatal(err)
@@ -664,7 +665,7 @@ func TestPrepareSandbox(t *testing.T) {
 	}
 	perm.Profile = domain.ProfileCustom
 	perm.Custom = &domain.CustomPermissions{AllowedTools: []string{"Read"}}
-	inv, _, _ = a.Prepare(info, ports.RunRequest{WorkDir: "/w", Permissions: perm})
+	inv, _, _ = a.Prepare(info, ports.RunRequest{Sandbox: true, WorkDir: "/w", Permissions: perm})
 	found := false
 	for _, r := range inv.Restrictions {
 		if r.Name == "tool_allowlist" && !r.Enforced {
@@ -673,6 +674,58 @@ func TestPrepareSandbox(t *testing.T) {
 	}
 	if !found {
 		t.Error("a custom tool list Codex cannot enforce must be warned")
+	}
+}
+
+// harmflow-app#1163: with the sandbox left off, the default of the user's experimental setting, every profile runs
+// with Codex's full access and no writable root, and what only the sandbox enforces is reported as not enforced, each
+// with its key: a read_only task's refused writes, a workspace_write task's confinement to its workspace, a custom
+// profile's to its writable paths, and a denied network. A custom profile's lists stay reported as before.
+func TestPrepareRunsNoSandboxByDefault(t *testing.T) {
+	a := &Adapter{Home: t.TempDir()}
+	info := ports.HarnessInfo{Path: "/bin/codex", Features: map[string]bool{"--add-dir": true, "--ephemeral": true}}
+	for _, c := range []struct {
+		profile string
+		custom  *domain.CustomPermissions
+		subject string
+		key     string
+	}{
+		{domain.ProfileReadOnly, nil, "read_only", "restriction_codex_unsandboxed_read_only"},
+		{domain.ProfileWorkspaceWrite, nil, "restrictToWorkspace", "restriction_codex_unsandboxed_workspace"},
+		{domain.ProfileCustom, &domain.CustomPermissions{WritablePaths: []string{"/out"}, AllowedTools: []string{"Read"}},
+			"writablePaths", "restriction_codex_unsandboxed_writable_paths"},
+	} {
+		t.Run(c.profile, func(t *testing.T) {
+			perm := *domain.TaskDocument{}.Effective().Spec.Permissions
+			perm.Profile, perm.Custom, perm.Network = c.profile, c.custom, domain.NetworkDeny
+			inv, out, err := a.Prepare(info, ports.RunRequest{WorkDir: "/w", Permissions: perm, ExecutionDir: "/x",
+				AdditionalDirs: []string{"/repo"}, Prompt: "do it"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := out.(*parser)
+			if p.thread["sandbox"] != "danger-full-access" || p.thread["config"] != nil || p.thread["approvalPolicy"] != "never" {
+				t.Errorf("Prepare(%s) thread = %v, want danger-full-access, approvals off, and no sandbox config",
+					c.profile, p.thread)
+			}
+			got := map[string]ports.Restriction{}
+			for _, r := range inv.Restrictions {
+				got[r.Name] = r
+				if r.Enforced {
+					t.Errorf("Prepare(%s) restriction %+v is enforced, want none with no sandbox", c.profile, r)
+				}
+			}
+			if r, ok := got[c.subject]; !ok || r.Text.Key != c.key || r.Text.Message == "" {
+				t.Errorf("Prepare(%s) %s = %+v (found %v), want not enforced, %s", c.profile, c.subject, r, ok, c.key)
+			}
+			if r, ok := got["network"]; !ok || r.Text.Key != "restriction_codex_unsandboxed_network" {
+				t.Errorf("Prepare(%s) network = %+v (found %v), want not enforced, restriction_codex_unsandboxed_network",
+					c.profile, r, ok)
+			}
+			if _, ok := got["tool_allowlist"]; ok != (c.custom != nil) {
+				t.Errorf("Prepare(%s) tool_allowlist reported %v, want %v", c.profile, ok, c.custom != nil)
+			}
+		})
 	}
 }
 
@@ -689,7 +742,7 @@ func TestPrepareMakesRepositoryGitFoldersWritable(t *testing.T) {
 	if perm.Profile != domain.ProfileWorkspaceWrite {
 		t.Fatalf("default profile = %q, want %q", perm.Profile, domain.ProfileWorkspaceWrite)
 	}
-	req := ports.RunRequest{WorkDir: work, AdditionalDirs: repos, ExecutionDir: exec, Prompt: "do it"}
+	req := ports.RunRequest{Sandbox: true, WorkDir: work, AdditionalDirs: repos, ExecutionDir: exec, Prompt: "do it"}
 
 	req.Permissions = perm
 	_, out, err := a.Prepare(info, req)
@@ -776,7 +829,7 @@ func TestPrepareReportsReadPathsNotEnforced(t *testing.T) {
 	perm := *domain.TaskDocument{}.Effective().Spec.Permissions
 	perm.Profile = domain.ProfileCustom
 	perm.Custom = &domain.CustomPermissions{WritablePaths: []string{"/out"}, ReadablePaths: []string{"/docs"}}
-	inv, out, err := a.Prepare(info, ports.RunRequest{WorkDir: "/w", Permissions: perm, ExecutionDir: "/x"})
+	inv, out, err := a.Prepare(info, ports.RunRequest{Sandbox: true, WorkDir: "/w", Permissions: perm, ExecutionDir: "/x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -795,16 +848,16 @@ func TestPrepareReportsReadPathsNotEnforced(t *testing.T) {
 		t.Errorf("Prepare(read paths) writable roots = %q, want /out and no /docs", w)
 	}
 	perm.Custom = &domain.CustomPermissions{WritablePaths: []string{"/out"}}
-	inv, _, _ = a.Prepare(info, ports.RunRequest{WorkDir: "/w", Permissions: perm, ExecutionDir: "/x"})
+	inv, _, _ = a.Prepare(info, ports.RunRequest{Sandbox: true, WorkDir: "/w", Permissions: perm, ExecutionDir: "/x"})
 	if r, ok := restriction(inv.Restrictions, "readablePaths"); ok {
 		t.Errorf("Prepare(no read paths) readablePaths = %+v, want none", r)
 	}
 }
 
-// A read_only task runs in Codex's read-only sandbox, forced with a -c override as approvals off are, with the
-// execution's folder added and its network blocked. The profile is enforced when Codex's managed requirements, as
-// read, allow the read-only sandbox and approvals off, or manage nothing. When they leave one out, or could not be
-// read, it is reported as not enforced, with its key, and the task still runs.
+// With the sandbox turned on, a read_only task runs in Codex's read-only sandbox, forced with a -c override as
+// approvals off are, with the execution's folder added and its network blocked. The profile is enforced when Codex's
+// managed requirements, as read, allow the read-only sandbox and approvals off, or manage nothing. When they leave one
+// out, or could not be read, it is reported as not enforced, with its key, and the task still runs.
 func TestPrepareReadOnly(t *testing.T) {
 	for _, c := range []struct {
 		name         string
@@ -826,7 +879,7 @@ func TestPrepareReadOnly(t *testing.T) {
 				ManagedRequirements: c.requirements}
 			perm := *domain.TaskDocument{}.Effective().Spec.Permissions
 			perm.Profile = domain.ProfileReadOnly
-			inv, out, err := a.Prepare(info, ports.RunRequest{WorkDir: "/w", Permissions: perm, ExecutionDir: "/x"})
+			inv, out, err := a.Prepare(info, ports.RunRequest{Sandbox: true, WorkDir: "/w", Permissions: perm, ExecutionDir: "/x"})
 			if err != nil {
 				t.Fatalf("Prepare(read_only) = %v, want no error: the task still runs", err)
 			}

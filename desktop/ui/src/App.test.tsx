@@ -104,6 +104,7 @@ const settings: Settings = {
   onboardingCompleted: true,
   quota: {},
   systemPrompt: "",
+  harnessSandbox: false,
 };
 
 /** A template as GET /templates lists it, valid unless a test says otherwise. */
