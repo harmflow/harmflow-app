@@ -434,11 +434,15 @@ var writeTools = append([]string{"Bash"}, editTools...)
 // context asked for, the built-in skills as a session-only plugin, the built-in agents defined for the session, and
 // the permission profile translated to Claude Code's controls, with the restrictions it enforces and those it cannot.
 // A custom entry's arguments come first, and its assignments are added to the process's environment
-// (installationEnv).
+// (installationEnv). The session is not persisted unless the request keeps it, which only a module's session does, so
+// that its next turn can resume it with --resume.
 func (a *Adapter) Prepare(info ports.HarnessInfo, req ports.RunRequest) (ports.Invocation, ports.OutputParser, error) {
 	args := append(slices.Clone(info.EntryArgs), "-p", "--output-format", "stream-json", "--verbose")
-	if info.HasFeature("--no-session-persistence") {
+	if !req.KeepSession && info.HasFeature("--no-session-persistence") {
 		args = append(args, "--no-session-persistence")
+	}
+	if req.Resume != "" {
+		args = append(args, "--resume", req.Resume)
 	}
 	if req.Model != "" && req.Model != domain.DefaultModel {
 		args = append(args, "--model", req.Model)

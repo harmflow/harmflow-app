@@ -54,9 +54,10 @@ export interface RegisteredTopbarButton {
 
 /**
  * A keyboard shortcut a registration adds: a chord with ⌘ and one key, in lower case, that no built-in shortcut, no
- * macOS edit or window shortcut (⌘A, ⌘C, ⌘V, ⌘X, ⌘Z, ⇧⌘Z, ⌘W, ⌘H, ⌘M, ⌘Q), and no other registration takes. It acts as ⌘B and ⌘N do, from any focus in the dashboard, and never on the onboarding or
- * daemon-down screens or under a modal dialog: it opens or closes the registered panel that `panel` names, and calls
- * `onPress`; it has one of the two at least.
+ * macOS edit or window shortcut (⌘A, ⌘C, ⌘V, ⌘X, ⌘Z, ⇧⌘Z, ⌘W, ⌘H, ⌘M, ⌘Q), and no other registration takes. It
+ * acts as ⌘B and ⌘N do, from any focus in the dashboard, and never on the onboarding or daemon-down screens or under a
+ * modal dialog: it opens or closes the registered panel that `panel` names, and calls `onPress`; it has one of the two
+ * at least.
  */
 export interface RegisteredShortcut {
   chord: Chord;
@@ -124,8 +125,7 @@ const isKey = (key: string) => KEY.test(key) && !RESERVED.has(key);
  * dashboard's own (`clash`). So does a panel's, a topbar button's, or a catalog action's key that is not a plain key or
  * that two registrations share, a button or a shortcut that names no registered panel and has no handler, and a
  * shortcut without ⌘ or whose keys a built-in shortcut, a macOS edit or window shortcut, or another registration's
- * already takes. Nothing is added to the
- * translations unless every registration passes.
+ * already takes. Nothing is added to the translations unless every registration passes.
  */
 export function register(given: readonly Registration[]): Registered {
   // The checks and the merge below read one copy of each registration, so nothing can show the checks one text and the

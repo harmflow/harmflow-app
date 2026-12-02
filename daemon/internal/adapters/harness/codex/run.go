@@ -64,7 +64,9 @@ type parser struct {
 	modelSource string
 	prices      domain.PriceTable // what prices the usage; Prices when it holds none
 
-	// What opens the session: the thread's and the turn's parameters, and the version HarmFlow names itself with.
+	// What opens the session: the thread's and the turn's parameters, and the version HarmFlow names itself with. resume
+	// is the kept thread the session takes up again, with thread/resume, in place of starting one.
+	resume        string
 	thread        map[string]any
 	turn          map[string]any
 	clientVersion string
@@ -240,7 +242,17 @@ func (p *parser) answer(m rpcIn) []ports.HarnessEvent {
 		if err := p.send(map[string]any{"method": "initialized"}); err != nil {
 			return p.end()
 		}
-		if err := p.send(map[string]any{"id": idThread, "method": "thread/start", "params": p.thread}); err != nil {
+		method, params := "thread/start", p.thread
+		if p.resume != "" {
+			// A resumed thread keeps whether it is ephemeral; its other settings apply to it as to a new one.
+			method, params = "thread/resume", map[string]any{"threadId": p.resume}
+			for k, v := range p.thread {
+				if k != "ephemeral" {
+					params[k] = v
+				}
+			}
+		}
+		if err := p.send(map[string]any{"id": idThread, "method": method, "params": params}); err != nil {
 			return p.end()
 		}
 	case idThread:

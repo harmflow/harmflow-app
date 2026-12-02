@@ -77,6 +77,8 @@ type Daemon struct {
 	started atomic.Bool
 	// sessions are the session directories open now, which Run removes as it stops.
 	sessions sessionDirs
+	// turns are the turns that run in the sessions, which Run ends and waits for before it removes their directories.
+	turns sessionTurns
 }
 
 // Paths are the directories of one installation.
@@ -267,8 +269,12 @@ func Run(cfg Config, registrations ...Registration) error {
 	// The registrations run before the local API listens and before the use cases start, so one that fails leaves
 	// nothing running.
 	d := &Daemon{app: a, sessions: sessionDirs{root: sessionsDir(paths.Home)}}
-	// Deferred, so every way out of Run removes the session directories still open: none outlives the daemon's stop.
-	defer d.sessions.removeAll(logger)
+	// Deferred, so every way out of Run ends the sessions' turns, then removes the session directories still open: no
+	// harness of a session and no directory outlives the daemon's stop.
+	defer func() {
+		d.turns.end()
+		d.sessions.removeAll(logger)
+	}()
 	for i, register := range registrations {
 		if err := register(d); err != nil {
 			return fmt.Errorf("registration %d of %d: %w", i+1, len(registrations), err)

@@ -52,6 +52,30 @@ func TestConversationOpensTheSession(t *testing.T) {
 	}
 }
 
+// A turn of a module's session takes up the thread an earlier turn kept: thread/resume names it, with the request's
+// settings and without the ephemeral flag a resumed thread keeps, and the turn then starts on it.
+func TestConversationResumesAKeptThread(t *testing.T) {
+	p := &parser{resume: "th-kept", thread: map[string]any{"cwd": "/s", "approvalPolicy": "never", "ephemeral": false},
+		turn: map[string]any{"input": []map[string]any{{"type": "text", "text": "and then?"}}}}
+	in := begun(t, p)
+	feed(p, `{"id":1,"result":{}}`)
+	in.sent(t, "initialized")
+	params, _ := in.sent(t, "thread/resume")["params"].(map[string]any)
+	if params["threadId"] != "th-kept" || params["cwd"] != "/s" || params["approvalPolicy"] != "never" {
+		t.Errorf("thread/resume params %v, want the kept thread with the request's settings", params)
+	}
+	if _, set := params["ephemeral"]; set {
+		t.Errorf("thread/resume params %v, want no ephemeral flag", params)
+	}
+	events := feed(p, `{"id":2,"result":{"thread":{"id":"th-kept"}}}`)
+	if len(events) != 1 || events[0].Kind != ports.HarnessStarted || events[0].SessionID != "th-kept" {
+		t.Errorf("thread resume = %+v, want the kept session", events)
+	}
+	if turn, _ := in.sent(t, "turn/start")["params"].(map[string]any); turn["threadId"] != "th-kept" {
+		t.Errorf("turn/start params %v, want the kept thread", turn)
+	}
+}
+
 // A request that fails to start the thread ends the attempt with the server's own error.
 func TestConversationThatCannotStart(t *testing.T) {
 	p := &parser{}

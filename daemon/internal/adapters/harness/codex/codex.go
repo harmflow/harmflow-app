@@ -630,7 +630,8 @@ func sessionsDir(env []string, home string) string {
 // Prepare implements ports.HarnessAdapter: a `codex app-server` that the attempt's Conversation speaks to, starting a
 // thread with the model asked for and the permission profile translated to a sandbox, then one turn with the effort
 // asked for and the instructions, which name the built-ins as copied into the execution's directory. It reports the
-// restrictions the sandbox enforces and those it cannot. The thread is ephemeral unless the request keeps it. The
+// restrictions the sandbox enforces and those it cannot. The thread is ephemeral unless the request keeps it, and a
+// request that names a kept thread resumes it with these settings, as a module's session does at each turn. The
 // installation's home is the process's CODEX_HOME, in place of any the request's environment carries. An installation
 // detection did not give runs with the home in use when the request's environment has no CODEX_HOME, as one
 // ports.SessionEnv gives has none. A custom entry's assignments are added to the process's environment, and its
@@ -741,7 +742,7 @@ func (a *Adapter) Prepare(info ports.HarnessInfo, req ports.RunRequest) (ports.I
 	args := append(slices.Clone(info.EntryArgs), "app-server", "--listen", "stdio://")
 	inv := ports.Invocation{Path: info.Path, Args: args, Env: req.Env, Dir: req.WorkDir,
 		Interactive: true, Restrictions: restrictions}
-	p := &parser{model: req.Model, modelSource: domain.ModelFromTask, thread: thread, turn: turn,
+	p := &parser{model: req.Model, modelSource: domain.ModelFromTask, resume: req.Resume, thread: thread, turn: turn,
 		clientVersion: a.ClientVersion}
 	if req.KeepSession {
 		p.sessionDir = sessionsDir(req.Env, home)

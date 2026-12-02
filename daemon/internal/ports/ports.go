@@ -329,7 +329,11 @@ type RunRequest struct {
 	Effort      string
 	// KeepSession asks a SessionKeeper to keep the session where its harness keeps its own; false, the zero value, runs
 	// it ephemeral where the harness can.
-	KeepSession    bool
+	KeepSession bool
+	// Resume is the session an earlier turn of a module's session started, by the id its harness gave it, which the
+	// harness takes up again with what was said in it; empty starts a new one. Only a session kept with KeepSession can
+	// be resumed.
+	Resume         string
 	WorkDir        string
 	AdditionalDirs []string
 	Permissions    domain.Permissions

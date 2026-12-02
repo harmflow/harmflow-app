@@ -365,6 +365,43 @@ func TestParseAuthAndOthers(t *testing.T) {
 	}
 }
 
+// A module's session keeps what Claude Code says, so that its next turn resumes it: a request that keeps the session
+// runs without --no-session-persistence, and one that resumes it names the session with --resume. A task's attempt
+// keeps nothing and resumes nothing.
+func TestPrepareKeepsAndResumesAModulesSession(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	a := &Adapter{Home: t.TempDir()}
+	info := ports.HarnessInfo{Path: "/bin/claude", Features: map[string]bool{"--no-session-persistence": true}}
+	perm := *domain.TaskDocument{}.Effective().Spec.Permissions
+	perm.Profile = domain.ProfileReadOnly
+	cases := []struct {
+		name               string
+		keep               bool
+		resume             string
+		persisted, resumes bool
+	}{
+		{"a task's attempt", false, "", false, false},
+		{"a session's first turn", true, "", true, false},
+		{"a session's next turn", true, "sess-1", true, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			inv, _, err := a.Prepare(info, ports.RunRequest{WorkDir: "/s", Permissions: perm, ExecutionDir: t.TempDir(),
+				Prompt: "hi", KeepSession: c.keep, Resume: c.resume})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if persisted := !slices.Contains(inv.Args, "--no-session-persistence"); persisted != c.persisted {
+				t.Errorf("Prepare args %q persist the session = %t, want %t", inv.Args, persisted, c.persisted)
+			}
+			got, resumes := flagValue(inv.Args, "--resume")
+			if resumes != c.resumes || got != c.resume {
+				t.Errorf("Prepare --resume = %q (%t), want %q (%t)", got, resumes, c.resume, c.resumes)
+			}
+		})
+	}
+}
+
 // Each profile is translated to Claude Code's own flags, and what they cannot confine is named. workspace_write gives
 // the editing tools no allow rule (harmflow-app#287): a bare one would allow them on any path.
 func TestPrepareTranslatesPermissions(t *testing.T) {
