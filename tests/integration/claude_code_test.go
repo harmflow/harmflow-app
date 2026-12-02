@@ -441,9 +441,9 @@ func realClaudeHarness(t *testing.T, path string) realHarness {
 		preferred: map[string]any{"provider": "claude-code", "model": "haiku", "effort": "low"},
 		config:    claudeConfigDir(t),
 		files:     []string{"settings.json", "CLAUDE.md", "agents", "skills", "plugins"},
-		// The plugins an organization manages for the account, which the signed-in Claude Code fetches again when a
-		// session starts: the list it received, with its etag, and the round of the fetch.
-		state: []string{filepath.Join("plugins", "synced")},
+		// The plugins and the skills an organization manages for the account, which the signed-in Claude Code fetches
+		// again when a session starts: the list it received, with its etag, and the round of the fetch.
+		state: []string{filepath.Join("plugins", "synced"), filepath.Join("skills", "synced")},
 	}
 }
 
