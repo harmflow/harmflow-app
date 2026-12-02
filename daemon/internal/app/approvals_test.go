@@ -114,7 +114,13 @@ func TestApprovalWaitsForTheOwnersAnswer(t *testing.T) {
 		asked.Payload["cwd"] != "/w" {
 		t.Errorf("approval.requested payload %v, want the request in full", asked.Payload)
 	}
-	x, _ := e.app.GetExecution(r.ExecutionID)
+	// The request's event and the waiting step are two writes, so a loaded host, such as CI's race-detector run, can read
+	// the execution between them: the step is polled until it says the execution waits, as the event was.
+	var x ExecutionView
+	e.poll(10*time.Second, func() bool {
+		x, _ = e.app.GetExecution(r.ExecutionID)
+		return x.CurrentStepKey == "step_waiting_approval" || x.Status.IsTerminal()
+	})
 	if x.Status != domain.StatusRunning || x.CurrentStepKey != "step_waiting_approval" {
 		t.Errorf("execution %s, step %q (%s); want running and waiting for the owner", x.Status, x.CurrentStepKey,
 			x.CurrentStep)
