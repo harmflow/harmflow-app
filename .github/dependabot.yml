@@ -2,12 +2,18 @@
 # every application ecosystem, minor and patch updates arrive in one pull request, and each major update arrives alone,
 # because a major can break an API and needs its own review. A dependency matches the first group that lists it, so the
 # Tauri group comes before the minor-and-patch group.
+#
+# Every entry proposes a release only once it is a week old (`cooldown`), so a compromised or broken release has time to
+# be pulled or patched before its pull request opens. Security updates are not held: Dependabot never applies a cooldown
+# to them.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns:
@@ -23,6 +29,8 @@ updates:
       - "/tests"
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       go-minor-and-patch:
         patterns:
@@ -42,6 +50,8 @@ updates:
       - "codegen/**"
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       # Dependabot cannot group across ecosystems, so the `tauri*` crates (cargo entry below) and these packages come
       # in two pull requests that are merged together: Tauri 2's build checks that the `tauri` crate and
@@ -67,6 +77,8 @@ updates:
     directory: "/desktop/codegen"
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     ignore:
       - dependency-name: "typescript"
         versions: [">=6"]
@@ -85,6 +97,8 @@ updates:
     directory: "/desktop/src-tauri"
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       # Merged together with the `@tauri-apps/*` pull request of the npm entry above; see the comment there.
       tauri-crates:
