@@ -1,6 +1,8 @@
 // The dashboard's keyboard shortcuts, each defined once: its keys, the group it is listed under, and its label. The
 // handlers match keys only through `matches`, the tooltips show `shortcutText`, and Settings → Shortcuts lists the
 // table, so the list cannot drift from what the keys do. `shortcuts.test.ts` fails on a key matched anywhere else.
+// A shortcut a registration adds is not in the table, so Settings → Shortcuts does not list it; its chord is matched
+// here too, and `register` refuses one that a key of the table already takes.
 //
 // Settings… (⌘,) and Quit (⌘Q) are native menu items: their keys live in the shell's `menu.rs`, which the native menu
 // needs, and the table repeats them for the list; a test fails when the two differ.

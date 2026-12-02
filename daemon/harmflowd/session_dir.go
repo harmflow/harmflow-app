@@ -33,7 +33,8 @@ type DeliveredItem struct {
 	Description string
 }
 
-// NewSessionDir creates a directory for one session, only the user can read, under Paths.Sessions.
+// NewSessionDir creates a directory for one session, only the user can read, under Paths.Sessions. Once the daemon
+// stops, it creates none and returns ErrStopped.
 func (d *Daemon) NewSessionDir() (*SessionDir, error) {
 	return d.sessions.create()
 }
@@ -78,14 +79,26 @@ func (s *SessionDir) Deliver(root string) ([]DeliveredItem, error) {
 // workspaces rather than in them.
 func sessionsDir(home string) string { return filepath.Join(home, "sessions") }
 
+// ErrStopped is the error of a session directory asked for once the daemon stops.
+var ErrStopped = errors.New("the daemon has stopped")
+
 // sessionDirs are the session directories open under root.
 type sessionDirs struct {
 	root string
 	mu   sync.Mutex
 	open map[*SessionDir]bool
+	// closed is set once the daemon stops, from which no directory is created: one created then, by a module's goroutine
+	// still finishing, would be removed only at the next start.
+	closed bool
 }
 
+// create makes a session directory, under the lock, so the stop's removeAll either sees it or refuses it.
 func (o *sessionDirs) create() (*SessionDir, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closed {
+		return nil, ErrStopped
+	}
 	if err := os.MkdirAll(o.root, 0o700); err != nil {
 		return nil, err
 	}
@@ -94,8 +107,6 @@ func (o *sessionDirs) create() (*SessionDir, error) {
 		return nil, err
 	}
 	s := &SessionDir{path: path, owner: o}
-	o.mu.Lock()
-	defer o.mu.Unlock()
 	if o.open == nil {
 		o.open = map[*SessionDir]bool{}
 	}
@@ -110,9 +121,10 @@ func (o *sessionDirs) forget(s *SessionDir) {
 }
 
 // removeAll removes every session directory still open, as the daemon stops, and logs what it cannot remove: the next
-// start removes it.
+// start removes it. No directory is created after it.
 func (o *sessionDirs) removeAll(logger *log.Logger) {
 	o.mu.Lock()
+	o.closed = true
 	var open []*SessionDir
 	for s := range o.open {
 		open = append(open, s)

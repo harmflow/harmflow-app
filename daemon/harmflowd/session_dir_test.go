@@ -2,6 +2,8 @@ package harmflowd
 
 import (
 	"errors"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -105,6 +107,22 @@ func TestTheDaemonsStopRemovesTheOpenSessionDirs(t *testing.T) {
 		t.Fatalf("NewSessionDir() = %v", err)
 	}
 	path = s.Path()
+}
+
+// Once the daemon's stop has removed the open session directories, a module's goroutine still finishing gets no new
+// one: NewSessionDir refuses it, and nothing is left for the next start to remove.
+func TestNoSessionDirIsCreatedOnceTheDaemonStops(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "sessions")
+	dirs := &sessionDirs{root: root}
+	dirs.removeAll(log.New(io.Discard, "", 0))
+
+	s, err := dirs.create()
+	if !errors.Is(err, ErrStopped) {
+		t.Errorf("create() after removeAll = %v, %v, want ErrStopped", s, err)
+	}
+	if exists(t, root) {
+		t.Errorf("after a refused create(), %s is there, want nothing created", root)
+	}
 }
 
 // A module's agents and skills are copied into the session directory, as the daemon delivers its own built-ins, with
