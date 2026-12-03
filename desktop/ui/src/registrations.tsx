@@ -30,26 +30,54 @@ export interface RegisteredSettingsSection {
 }
 
 /**
+ * The edition a build is, which the band in the sidebar's foot shows. `name` is the band's accessible name and tooltip,
+ * the same in every language and never translated; `color` is a hex color, `#rrggbb`, that tints the band and its
+ * version label.
+ */
+export interface RegisteredEdition {
+  name: string;
+  color: string;
+}
+
+/**
  * What one registration adds to the dashboard. Every field is optional, and so is every field added later. `strings`
  * holds texts per language, added to the dashboard's own translations, so a registered screen or section switches
  * language with the rest of the interface. Each key of `strings` is a plain key, with no `.` or `:`, and none can be
- * read in place of one of the dashboard's own texts (`register`). `register` reads a registration once, into a copy:
- * `strings` is plain data, which `structuredClone` copies, and a getter is read once.
+ * read in place of one of the dashboard's own texts (`register`). `edition` names the build's edition and its color;
+ * one registration at most sets it, and with none setting it the band is the community edition's. `register` reads a
+ * registration once, into a copy: `strings` is plain data, which `structuredClone` copies, and a getter is read once.
  */
 export interface Registration {
   screens?: readonly RegisteredScreen[];
   settingsSections?: readonly RegisteredSettingsSection[];
   strings?: Partial<Record<Language, Record<string, unknown>>>;
+  edition?: RegisteredEdition;
+}
+
+/**
+ * The edition the band shows: its name, and the red, green, and blue channels of its color (`"192, 132, 252"`), as the
+ * stylesheets' color tokens hold them. Without one, the band is the community edition's, colored by its token.
+ */
+export interface Edition {
+  name: string;
+  rgb: string;
 }
 
 /** Every registration's additions, merged and checked. */
 export interface Registered {
   screens: readonly RegisteredScreen[];
   settingsSections: readonly RegisteredSettingsSection[];
+  edition?: Edition;
 }
 
 /** What the shell reads when nothing is registered. */
 export const NOTHING_REGISTERED: Registered = { screens: [], settingsSections: [] };
+
+/** The name of the edition a build of this repository is, with no registration setting another: never translated. */
+export const COMMUNITY_EDITION = "Community";
+
+// A registered edition's color: six hex digits.
+const HEX_COLOR = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
 
 // A route or a section's key is one key of its texts' keys, such as `nav.<route>`, so it holds no dot and no space, and
 // no `_`, which i18next reads as the start of a plural's or a context's suffix.
@@ -68,7 +96,8 @@ const isKey = (key: string) => KEY.test(key) && !RESERVED.has(key);
  * Merges the registrations and checks them, before anything renders: a route or a key that is not a plain key, that a
  * built-in screen or section already has, or that two registrations share, throws, and so does a group or a language
  * the dashboard does not have, or a text whose key is not a plain key or that could be read in place of one of the
- * dashboard's own (`clash`). Nothing is added to the translations unless every registration passes.
+ * dashboard's own (`clash`), an edition without a name or a `#rrggbb` color, or two registrations that each set one.
+ * Nothing is added to the translations unless every registration passes.
  */
 export function register(given: readonly Registration[]): Registered {
   // The checks and the merge below read one copy of each registration, so nothing can show the checks one text and the
@@ -101,22 +130,33 @@ export function register(given: readonly Registration[]): Registered {
       if (found) throw new Error(`A registered text would be read in place of one of the dashboard's: ${language} "${found.at}"`);
     }
   }
+  const editions = registrations.flatMap((r) => (r.edition === undefined ? [] : [r.edition]));
+  if (editions.length > 1) throw new Error("Two registrations set the edition");
+  const edition = editions.length === 1 ? checkedEdition(editions[0]) : undefined;
   for (const registration of registrations) {
     for (const [language, strings] of Object.entries(registration.strings ?? {})) {
       if (strings) join(resources[language as Language].translation as unknown as Strings, strings);
     }
   }
-  return { screens, settingsSections };
+  return edition ? { screens, settingsSections, edition } : { screens, settingsSections };
+}
+
+/** A registered edition, checked: a name that is not blank, and a `#rrggbb` color, read as its channels. */
+function checkedEdition({ name, color }: RegisteredEdition): Edition {
+  if (typeof name !== "string" || name.trim() === "") throw new Error("The registered edition has no name");
+  const channels = typeof color === "string" ? HEX_COLOR.exec(color) : null;
+  if (!channels) throw new Error(`The registered edition's color is not a #rrggbb color: "${String(color)}"`);
+  return { name: name.trim(), rgb: channels.slice(1).map((hex) => parseInt(hex, 16)).join(", ") };
 }
 
 /**
- * A registration read once: its screens and sections as new arrays of new records, each field read once, and its
- * strings as a structured clone. `Array.from` builds the arrays, so a list's own `map` or species cannot hand back an
+ * A registration read once: its screens and sections as new arrays of new records, each field read once, its edition
+ * as a new record, and its strings as a structured clone. `Array.from` builds the arrays, so a list's own `map` or species cannot hand back an
  * object that reads differently later. Strings that are not plain data, such as a proxy or a function, throw, as any
  * other failed check does.
  */
 function copied(registration: Registration): Registration {
-  const { screens, settingsSections, strings } = registration;
+  const { screens, settingsSections, strings, edition } = registration;
   let texts: Registration["strings"];
   try {
     texts = strings === undefined ? undefined : structuredClone(strings);
@@ -127,6 +167,7 @@ function copied(registration: Registration): Registration {
     screens: screens === undefined ? undefined : Array.from(screens, (screen) => ({ ...screen })),
     settingsSections: settingsSections === undefined ? undefined : Array.from(settingsSections, (section) => ({ ...section })),
     strings: texts,
+    edition: edition === undefined ? undefined : { name: edition.name, color: edition.color },
   };
 }
 
