@@ -632,6 +632,10 @@ describe("a user's agent selected in the task form against the real daemon", () 
       expect(stored.invalid ?? false).toBe(false);
       expect(stored.validation?.valid ?? true).toBe(true);
 
+      // Until the saved task's own catalog answers, its editor offers the store's, which an earlier test's startSync read
+      // before this describe wrote the two agents: wait until both are offered.
+      await shown("both agents in the saved task's Agent select", () => offered("change-reviewer") && offered("change-tester"));
+
       // Edited, then another agent chosen: the form asks first, and declining keeps the edited prompt and the origin.
       const edited = `${copied.prompt}\nThen say why.`;
       await enter(control<HTMLTextAreaElement>("Prompt"), edited);
