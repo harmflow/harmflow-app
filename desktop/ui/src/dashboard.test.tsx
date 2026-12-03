@@ -2,15 +2,22 @@
 // Drives the dashboard's entry file, its registration point (harmflow-app#323): a registered screen joins the sidebar
 // and opens from it, a registered Settings section joins its group and opens from the list and from a navigation, and
 // their texts go through the dashboard's translations, never replacing one of its own. With nothing registered, the
-// sidebar and Settings hold their built-in items alone. A registration that fails its check shows the root's failure
-// screen, and nothing of the dashboard starts.
+// sidebar and Settings hold their built-in items alone, and the sidebar's band is the community edition's; a registered
+// edition names and colors it. A registration that fails its check shows the root's failure screen, and nothing of the
+// dashboard starts.
 import { act } from "react";
 import type { Root as ReactRoot } from "react-dom/client";
 import { useTranslation } from "react-i18next";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Settings } from "./api/types";
 import { NAV } from "./components/Shell";
-import { renderDashboard, type RegisteredScreen, type RegisteredSettingsSection, type Registration } from "./dashboard";
+import {
+  renderDashboard,
+  type RegisteredEdition,
+  type RegisteredScreen,
+  type RegisteredSettingsSection,
+  type Registration,
+} from "./dashboard";
 import i18n, { resources } from "./i18n";
 import { SECTION_GROUPS } from "./screens/SettingsScreen";
 import { patchStateForTests } from "./state/store";
@@ -92,6 +99,9 @@ const stub: Registration = {
     },
   },
 };
+
+/** The full edition's band, as another build registers it. */
+const full: RegisteredEdition = { name: "Full", color: "#C084FC" };
 
 let root: ReactRoot | undefined;
 let host: HTMLElement | undefined;
@@ -206,6 +216,49 @@ describe("nothing registered", () => {
   });
 });
 
+// The band in the sidebar's foot names the build's edition: the community edition's with nothing setting another, and
+// a registered edition's name and color otherwise. Its name is the same in every language.
+describe("the edition's band", () => {
+  const band = () => host!.querySelector<HTMLElement>(".sidebar__bar")!;
+  const hover = (element: Element) => act(async () => void element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+
+  it("is the community edition's with nothing registered, named and tipped Community, expanded and collapsed", async () => {
+    await launch();
+    expect(band().getAttribute("role")).toBe("group");
+    expect(band().getAttribute("aria-label")).toBe("Community");
+    expect(band().style.getPropertyValue("--hf-rgb-edition")).toBe("");
+    expect(band().querySelector(".sidebar__version")).not.toBeNull();
+    await hover(band());
+    expect(document.body.querySelector(".tooltip")?.textContent).toBe("Community");
+
+    await act(async () => host!.querySelector<HTMLButtonElement>(".sidebar__toggle")!.click());
+    expect(band().getAttribute("aria-label")).toBe("Community");
+    expect(band().querySelector(".sidebar__version")).toBeNull();
+    expect(band().querySelector(".sidebar__toggle")).not.toBeNull();
+  });
+
+  it("keeps the name Community in another language", async () => {
+    await launch();
+    await act(async () => void (await i18n.changeLanguage("pt-BR")));
+    expect(band().getAttribute("aria-label")).toBe("Community");
+  });
+
+  it("takes a registered edition's name and color, whatever other registrations add", async () => {
+    await launch(stub, { edition: full });
+    expect(band().getAttribute("aria-label")).toBe("Full");
+    expect(band().style.getPropertyValue("--hf-rgb-edition")).toBe("192, 132, 252");
+    await hover(band());
+    expect(document.body.querySelector(".tooltip")?.textContent).toBe("Full");
+  });
+
+  it("leaves the toggle's tooltip to the toggle", async () => {
+    await launch();
+    await hover(band());
+    await hover(host!.querySelector(".sidebar__toggle")!);
+    expect(document.body.querySelector(".tooltip")?.textContent).toContain(en.sidebar.collapse);
+  });
+});
+
 // The checks and the merge read one copy of a registration, so a getter cannot show the checks one value and the merge
 // another.
 describe("a registration read once", () => {
@@ -294,6 +347,10 @@ describe("a registration that fails its check", () => {
     { name: "strings that are a proxy", registrations: [{ strings: new Proxy({ "en-US": { nav: { notes: "Notes" } } }, {}) as Registration["strings"] }], message: "strings are not plain data" },
     { name: "a text that is a function", registrations: [{ strings: { "en-US": { nav: { notes: (() => "Notes") as unknown as string } } } }], message: "strings are not plain data" },
     { name: "a key that names a namespace", registrations: [{ strings: { "en-US": { "translation:nav": { notes: "Notes" } } } }], message: 'not a plain key: en-US "translation:nav"' },
+    { name: "an edition two registrations set", registrations: [{ edition: full }, { edition: full }], message: "Two registrations set the edition" },
+    { name: "an edition with a blank name", registrations: [{ edition: { name: "  ", color: "#c084fc" } }], message: "The registered edition has no name" },
+    { name: "an edition whose color is not #rrggbb", registrations: [{ edition: { name: "Full", color: "rgb(192, 132, 252)" } }], message: 'not a #rrggbb color: "rgb(192, 132, 252)"' },
+    { name: "an edition whose color is three hex digits", registrations: [{ edition: { name: "Full", color: "#c8f" } }], message: 'not a #rrggbb color: "#c8f"' },
   ];
 
   for (const c of cases) {

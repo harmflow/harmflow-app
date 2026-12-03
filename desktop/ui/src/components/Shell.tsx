@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { native } from "../api/native";
@@ -7,7 +7,7 @@ import { askAndStopDaemon } from "../lib/daemonStop";
 import { errorMessage } from "../lib/errorMessage";
 import { formatBytes, formatNumber, formatTime } from "../lib/format";
 import { ariaKeys, shortcutText, type ShortcutId } from "../lib/shortcuts";
-import { dynamicText, useRegistered } from "../registrations";
+import { COMMUNITY_EDITION, dynamicText, useRegistered } from "../registrations";
 import { actions, every, useStore } from "../state/store";
 import { HarnessMark, Icon, Logo, Wordmark, type IconName } from "./Icon";
 import { MarkAllRead, NotificationList } from "./NotificationList";
@@ -100,7 +100,8 @@ function RateLimitGauge({ label, bucket, locale }: { label: string; bucket?: Rat
 /**
  * The sidebar, expanded or collapsed to its icons (⌘B). The daemon's connection state is the topbar's alone; the
  * gauges and the version show only while expanded, and the gauges are read from /system and /github/rate-limit only
- * then. Each widget of gauges shows, and is read, only while its setting in Settings → General is on.
+ * then. Each widget of gauges shows, and is read, only while its setting in Settings → General is on. The band at its
+ * foot, behind the version and the toggle, shows the build's edition, expanded and collapsed.
  */
 export function Sidebar({
   screen,
@@ -150,6 +151,10 @@ export function Sidebar({
   }, [readGitHub]);
 
   const toggleLabel = collapsed ? t("sidebar.expand") : t("sidebar.collapse");
+  // A registered edition colors the band through one custom property; with none, the stylesheet's community token does.
+  const editionName = registered.edition?.name ?? COMMUNITY_EDITION;
+  const editionStyle = registered.edition ? ({ "--hf-rgb-edition": registered.edition.rgb } as CSSProperties) : undefined;
+  const band = tipped(editionName);
   // The registered screens follow the built-in ones, with no shortcut of their own.
   const items: Array<{ key: ScreenRoute; icon: IconName; shortcut?: ShortcutId }> = [
     ...NAV,
@@ -238,7 +243,16 @@ export function Sidebar({
             </div>
           </section>
         ) : null}
-        <div className="sidebar__bar">
+        {/* The edition's band: named by the edition, which no language translates, and tipped with it on hover; the
+            toggle inside keeps its own tooltip, and its focus never shows the band's. */}
+        <div
+          className="sidebar__bar"
+          role="group"
+          aria-label={editionName}
+          style={editionStyle}
+          onMouseEnter={band.onMouseEnter}
+          onMouseLeave={band.onMouseLeave}
+        >
           {collapsed ? null : <span className="sidebar__version">{t("common.version", { version })}</span>}
           <button
             type="button"

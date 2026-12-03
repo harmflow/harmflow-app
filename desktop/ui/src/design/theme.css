@@ -27,6 +27,9 @@
   --hf-rgb-primary-b-hover: 44, 24, 74;
   --hf-rgb-danger-deep: 40, 8, 16;
   --hf-rgb-success-deep: 10, 18, 18;
+  /* The community edition's band in the sidebar's foot. Never a success, warning, or danger color, which mean a state;
+     a registered edition sets --hf-rgb-edition on the band instead. */
+  --hf-rgb-community: 96, 165, 250;
   --hf-color-white: #ffffff;
   --hf-gradient-panel: linear-gradient(180deg, rgba(var(--hf-rgb-panel-top), 0.92), rgba(var(--hf-rgb-panel-bottom), 0.92));
 

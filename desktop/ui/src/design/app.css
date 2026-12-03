@@ -288,11 +288,18 @@ ol {
   gap: var(--hf-space-2);
 }
 
+/* The edition's band: edge to edge across the sidebar, down to its bottom, tinted with the edition's color under a
+   rule of it. A registered edition sets --hf-rgb-edition on the band; with none, it is the community edition's. */
 .sidebar__bar {
+  --hf-rgb-band: var(--hf-rgb-edition, var(--hf-rgb-community));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--hf-space-2);
+  margin: var(--hf-space-1) calc(-1 * var(--hf-space-3)) calc(-1 * var(--hf-space-4));
+  padding: var(--hf-space-2) var(--hf-space-3) var(--hf-space-3);
+  background: rgba(var(--hf-rgb-band), 0.15);
+  border-top: 1px solid rgba(var(--hf-rgb-band), 0.5);
 }
 
 .app[data-sidebar="collapsed"] .sidebar__bar {
@@ -301,7 +308,7 @@ ol {
 
 .sidebar__version {
   padding: 0 var(--hf-space-2);
-  color: var(--hf-color-text-faint);
+  color: rgb(var(--hf-rgb-band));
   font-family: var(--hf-font-mono);
   font-size: var(--hf-font-size-2xs);
 }

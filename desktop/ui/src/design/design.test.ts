@@ -493,6 +493,23 @@ describe("the tab row", () => {
   });
 });
 
+describe("the edition's band", () => {
+  const band = declarations().filter((d) => /\.sidebar__(?:bar|version)$/.test(d.selector));
+  const channels = (token: string) => new RegExp(`${token}:\\s*([^;]+);`).exec(themeCss)?.[1]?.trim();
+
+  it("colors the band from a registered edition, else from the community token, and takes no state's color", () => {
+    expect(band.find((d) => d.property === "--hf-rgb-band")?.value).toBe("var(--hf-rgb-edition, var(--hf-rgb-community))");
+    expect(band.map((d) => d.value).join(" ")).not.toMatch(/success|warning|danger/);
+    const community = channels("--hf-rgb-community");
+    expect(community).toBe("96, 165, 250");
+    for (const state of ["success", "warning", "danger"]) expect(community).not.toBe(channels(`--hf-rgb-${state}`));
+  });
+
+  it("adds no animation or transition", () => {
+    expect(band.filter((d) => /^(?:animation|transition)/.test(d.property))).toEqual([]);
+  });
+});
+
 describe("bundled fonts", () => {
   it("declares Inter, Inter Display, and JetBrains Mono", () => {
     expect(new Set(faces.map((f) => f.family))).toEqual(new Set(["Inter", "Inter Display", "JetBrains Mono"]));
