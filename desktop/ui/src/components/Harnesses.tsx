@@ -435,8 +435,21 @@ export function AddCustomEntry({ onDraft }: { onDraft?: DraftReport }) {
   );
 }
 
-/** A harness's inventory card. A path being set by hand is a draft until its Save, reported to `onDraft`. */
-export function HarnessInventory({ harness, locale, onDraft }: { harness: Harness; locale: string; onDraft?: DraftReport }) {
+/**
+ * A harness's inventory card. A path being set by hand is a draft until its Save, reported to `onDraft`. `quota`, when
+ * given, is the harness's quota settings, shown at the end of the card in a group named after the harness.
+ */
+export function HarnessInventory({
+  harness,
+  locale,
+  onDraft,
+  quota,
+}: {
+  harness: Harness;
+  locale: string;
+  onDraft?: DraftReport;
+  quota?: ReactNode;
+}) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [path, setPath] = useState(harness.path ?? "");
@@ -621,6 +634,11 @@ export function HarnessInventory({ harness, locale, onDraft }: { harness: Harnes
           ) : null}
         </div>
       )}
+      {quota ? (
+        <div className="inventory__quota" role="group" aria-label={harness.name || t(`harness.names.${harness.id}`)}>
+          {quota}
+        </div>
+      ) : null}
     </div>
   );
 }
