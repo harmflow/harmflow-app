@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -354,6 +355,117 @@ func TestCustomEntryIsKeptEditedAndRemoved(t *testing.T) {
 	}
 	if _, err := e.app.RemoveCustomEntry(t.Context(), domain.HarnessCodex, id); err == nil {
 		t.Errorf("RemoveCustomEntry(%s) again error = nil, want not found", id)
+	}
+}
+
+// probeHold holds the first probe of a custom entry once it is armed, until the test releases it: a detection still
+// running when the test changes the entry.
+type probeHold struct {
+	mu      sync.Mutex
+	armed   bool
+	entered chan struct{} // closed once a probe is held
+	release chan struct{} // the held probe goes on once it is closed
+}
+
+// heldEntryHarness is an entryHarness whose probe of a custom entry waits on hold while it is armed.
+type heldEntryHarness struct {
+	entryHarness
+	hold *probeHold
+}
+
+var _ ports.EntryProber = heldEntryHarness{}
+
+func (h heldEntryHarness) ProbeEntry(ctx context.Context, path string, assignments []string) ports.HarnessInfo {
+	h.hold.mu.Lock()
+	armed, entered, release := h.hold.armed, h.hold.entered, h.hold.release
+	h.hold.armed = false
+	h.hold.mu.Unlock()
+	if armed {
+		close(entered)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+	return h.entryHarness.ProbeEntry(ctx, path, assignments)
+}
+
+// detectionAcross adds a custom entry of Codex, starts a detection of Codex that its probe of the entry holds, makes
+// change while it is held, then releases it and waits until it ends. It returns the env and the entry's identifier.
+func detectionAcross(t *testing.T, change func(e *env, id, codexBin string)) (*env, string) {
+	t.Helper()
+	hold := &probeHold{}
+	e, codexBin, _ := newEntriesEnv(t, func(e *env) { e.signer = heldEntryHarness{entryHarness{e.codex}, hold} })
+	// The detection the daemon starts with has stored Codex, as RefreshHarnesses's has, so the one held below is the only
+	// detection in flight.
+	if !e.poll(10*time.Second, func() bool {
+		n := 0
+		for _, ev := range e.published(domain.EventHarnessChecked) {
+			if ev.Harness == domain.HarnessCodex {
+				n++
+			}
+		}
+		return n >= 2
+	}) {
+		t.Fatal("the daemon's first detection of codex never ended")
+	}
+	info, err := e.app.AddCustomEntry(t.Context(), domain.HarnessCodex, CustomEntryInput{Line: ptr("CODEX_HOME=/a " + codexBin)})
+	if err != nil || len(info.CustomEntries) != 1 {
+		t.Fatalf("AddCustomEntry(CODEX_HOME=/a) = %+v, %v; want one entry", info.CustomEntries, err)
+	}
+	id := info.CustomEntries[0].InstallationID
+	entered, release := make(chan struct{}), make(chan struct{})
+	free := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(free)
+	hold.mu.Lock()
+	hold.armed, hold.entered, hold.release = true, entered, release
+	hold.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.app.detect(t.Context(), domain.HarnessCodex)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("detect(codex) never probed %s", id)
+	}
+	change(e, id, codexBin)
+	free()
+	<-done
+	return e, id
+}
+
+// harmflow-app#1236: a detection that was probing a custom entry when the entry was removed stores nothing once it
+// ends, so the entry stays gone and a task that names it fails validation at its profile's installation key.
+func TestDetectionInFlightKeepsARemovedEntryGone(t *testing.T) {
+	e, id := detectionAcross(t, func(e *env, id, _ string) {
+		if _, err := e.app.RemoveCustomEntry(t.Context(), domain.HarnessCodex, id); err != nil {
+			t.Fatalf("RemoveCustomEntry(%s) error = %v, want none", id, err)
+		}
+	})
+	if entries := e.app.harnessInfo(t.Context(), domain.HarnessCodex).CustomEntries; len(entries) != 0 {
+		t.Errorf("harnessInfo(codex) after the held detection ended gives the custom entries %+v, want none", entries)
+	}
+	_, err := e.app.CreateTask(t.Context(), TaskInput{YAML: codexTaskYAML("gone", "      installation: \""+id+"\"\n")})
+	if !refusedAt(err, "/spec/harness/preferred/installation", "harness_installation_missing") {
+		t.Errorf("CreateTask(on the removed %s) error = %v, want harness_installation_missing at the key", id, err)
+	}
+}
+
+// harmflow-app#1236: a detection that was probing a custom entry when the entry's line was edited stores nothing once
+// it ends, so the entry keeps its new line.
+func TestDetectionInFlightKeepsAnEditedEntryLine(t *testing.T) {
+	e, id := detectionAcross(t, func(e *env, id, codexBin string) {
+		if _, err := e.app.UpdateCustomEntry(t.Context(), domain.HarnessCodex, id, CustomEntryInput{
+			Line: ptr("CODEX_HOME=/b " + codexBin)}); err != nil {
+			t.Fatalf("UpdateCustomEntry(%s, CODEX_HOME=/b) error = %v, want none", id, err)
+		}
+	})
+	entry, found := e.app.harnessInfo(t.Context(), domain.HarnessCodex).InstallationNamed(id)
+	if !found || !slices.Equal(entry.EntryEnv, []string{"CODEX_HOME=/b"}) {
+		t.Errorf("harnessInfo(codex) after the held detection ended gives %s the assignments %q (found %t), want "+
+			"CODEX_HOME=/b", id, entry.EntryEnv, found)
 	}
 }
 

@@ -193,6 +193,9 @@ type App struct {
 	manualPaths   map[string]string
 	customEntries []customEntry // the installations the owner added from a command line, in the order added
 	nextEntry     int           // the number the next custom entry's identifier takes, kept with the entries
+	// entryEdits counts, by harness, the changes to its custom entries — each one added, edited, or removed — so that a
+	// detection that began before one of them stores nothing (detect).
+	entryEdits    map[string]int
 	settings      Settings
 	sched         map[string]*scheduleState
 	firings       map[string][]firingRecord // by task id
@@ -333,8 +336,8 @@ func New(d Deps) (*App, error) {
 		tasks: map[string]*taskEntry{}, userTemplates: map[string]*userTemplate{}, executions: map[string]*domain.Execution{},
 		running: map[string]*runHandle{},
 		ended:   map[string]*domain.ExecutionSummary{}, latest: map[string]placed{},
-		inventory: map[string]ports.HarnessInfo{}, manualPaths: map[string]string{}, sched: map[string]*scheduleState{},
-		firings: map[string][]firingRecord{}, ledger: map[string]map[string]*domain.WorkItem{},
+		inventory: map[string]ports.HarnessInfo{}, manualPaths: map[string]string{}, entryEdits: map[string]int{},
+		sched: map[string]*scheduleState{}, firings: map[string][]firingRecord{}, ledger: map[string]map[string]*domain.WorkItem{},
 		applied: map[string][]string{}, accepting: true,
 		adapters: map[string]ports.HarnessAdapter{}, quotas: map[string]quotaReading{},
 		quotaFailures: map[string]quotaFailure{}, quotaReads: map[string]*sync.Mutex{},
