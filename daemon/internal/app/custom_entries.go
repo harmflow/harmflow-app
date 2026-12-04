@@ -315,6 +315,7 @@ func (a *App) AddCustomEntry(ctx context.Context, id string, in CustomEntryInput
 		e.Name = a.defaultEntryNameLocked(harness)
 	}
 	a.customEntries = append(a.customEntries, e)
+	a.entryEdits[harness]++
 	err = a.saveCustomEntriesLocked()
 	a.mu.Unlock()
 	if err != nil {
@@ -360,6 +361,10 @@ func (a *App) UpdateCustomEntry(ctx context.Context, owner, id string, in Custom
 		e.Name = strings.TrimSpace(*in.Name)
 	}
 	now := e.Harness
+	a.entryEdits[was]++
+	if now != was {
+		a.entryEdits[now]++
+	}
 	err := a.saveCustomEntriesLocked()
 	a.mu.Unlock()
 	if err != nil {
@@ -387,6 +392,7 @@ func (a *App) RemoveCustomEntry(ctx context.Context, owner, id string) (ports.Ha
 	}
 	harness := a.customEntries[i].Harness
 	a.customEntries = slices.Delete(a.customEntries, i, i+1)
+	a.entryEdits[harness]++
 	err := a.saveCustomEntriesLocked()
 	a.mu.Unlock()
 	if err != nil {
