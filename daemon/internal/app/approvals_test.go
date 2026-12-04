@@ -30,7 +30,8 @@ func (c *conversingHarness) Prepare(info ports.HarnessInfo, req ports.RunRequest
 }
 
 // conversingParser reads `ASK <id> <command>` as an approval request and writes each answer back as a line of its
-// own, `<id> <decision>`.
+// own, `<id> <decision>`. As Codex's conversation does, it keeps a request pending when its answer could not be
+// written.
 type conversingParser struct {
 	*fakeParser
 	mu      sync.Mutex
@@ -68,9 +69,11 @@ func (p *conversingParser) Answer(id string, d domain.ApprovalDecision) error {
 	if _, ok := p.pending[id]; !ok {
 		return domain.TextErr("approval_not_pending", "no approval request {{id}} waits for an answer", "id", id)
 	}
+	if _, err := io.WriteString(p.in, id+" "+string(d)+"\n"); err != nil {
+		return err
+	}
 	delete(p.pending, id)
-	_, err := io.WriteString(p.in, id+" "+string(d)+"\n")
-	return err
+	return nil
 }
 
 func (p *conversingParser) Pending() []domain.ApprovalRequest {
@@ -190,6 +193,53 @@ func TestApprovalDeclinedAtTheTimeLimit(t *testing.T) {
 	if asked[0].ID >= answered[0].ID {
 		t.Errorf("approval.requested is event %d and approval.answered event %d, want the request recorded first",
 			asked[0].ID, answered[0].ID)
+	}
+}
+
+// harmflow-app#1235: a request pending at the time limit is declined, and the decline recorded, though the harness
+// exits on SIGTERM before it reads the decline. The decline is written before the harness is signalled to stop, so it
+// waits in the stdin of a harness that never reads it; one whose stdin is closed cannot be sent at all, and the time
+// limit still declined it.
+func TestApprovalDeclinedAtTheTimeLimitWhenTheHarnessExitsOnSIGTERM(t *testing.T) {
+	const limitSeconds = 10
+	for _, tc := range []struct {
+		name   string
+		script string
+	}{
+		// The trap exits at once, so the stand-in never reads what its stdin holds.
+		{"never reads its stdin", `trap 'exit 143' TERM; echo 'ASK 5 rm -rf /tmp/z'; sleep 60 & wait`},
+		// With its stdin closed, no decline reaches the stand-in: writing it fails.
+		{"closed its stdin", `exec 0<&-; trap 'exit 143' TERM; echo 'ASK 5 rm -rf /tmp/z'; sleep 60 & wait`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := conversing(t, func(e *env) { e.timeoutUnit = time.Second })
+			e.claude.setScript(func(ports.RunRequest) string { return tc.script })
+			e.create("dies", fmt.Sprintf("  execution:\n    timeoutMinutes: %d\n    cancelGraceSeconds: 1\n", limitSeconds))
+			r, err := e.app.RunTask("dies")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !e.poll(limitSeconds*time.Second, func() bool {
+				return len(e.eventsOf(r.ExecutionID, domain.EventApprovalRequested)) == 1
+			}) {
+				t.Fatalf("approval.requested events of %s = %d within the %ds time limit, want request 5 pending before it fires",
+					r.ExecutionID, len(e.eventsOf(r.ExecutionID, domain.EventApprovalRequested)), limitSeconds)
+			}
+			x := e.waitWithin(30*time.Second, r.ExecutionID, domain.StatusFailed)
+			if x.ErrorKey != "execution_timed_out" {
+				t.Errorf("the execution failed with %q (%s), want execution_timed_out", x.ErrorKey, x.ErrorMessage)
+			}
+			asked := e.eventsOf(r.ExecutionID, domain.EventApprovalRequested)
+			answered := e.eventsOf(r.ExecutionID, domain.EventApprovalAnswered)
+			if len(answered) != 1 || answered[0].Payload["requestId"] != "5" || answered[0].Payload["decision"] != "decline" ||
+				answered[0].Payload["by"] != "time_limit" || answered[0].MessageKey != "approval_declined_time_limit" {
+				t.Fatalf("approval.answered %+v, want request 5 declined by the time limit, saying so", answered)
+			}
+			if asked[0].ID >= answered[0].ID {
+				t.Errorf("approval.requested is event %d and approval.answered event %d, want the request recorded first",
+					asked[0].ID, answered[0].ID)
+			}
+		})
 	}
 }
 

@@ -984,20 +984,40 @@ func (r *run) runAttempt(ctx context.Context, ad ports.HarnessAdapter, info port
 			}
 		}
 	}()
+	// The context whose end stops the harness: the attempt's, but for a conversation at its time limit, below.
+	waitCtx := attemptCtx
 	if conv != nil && inv.Interactive {
 		a.mu.Lock()
 		r.conv = conv
 		a.mu.Unlock()
 		// A request still unanswered when the execution reaches its time limit is declined, and the execution says so;
 		// no other end of the attempt answers one, and nothing else does on the owner's behalf. One that arrives later,
-		// while the harness is being stopped, is declined as it arrives (onApprovalRequested).
+		// while the harness is being stopped, is declined as it arrives (onApprovalRequested). The declines are sent
+		// before the harness is signalled to stop, while it can still read them, so the stop waits for them, at most
+		// declineWait; any other end of the attempt stops it at once.
+		stopCtx, stopNow := context.WithCancel(context.WithoutCancel(attemptCtx))
+		defer stopNow()
+		waitCtx = stopCtx
 		declined := make(chan struct{})
 		go func() {
 			defer close(declined)
 			select {
+			case <-attemptCtx.Done():
+			case <-proc.Done():
+				return
+			}
+			if r.timeLimitReached(ctx) {
+				bound := time.AfterFunc(declineWait, stopNow)
+				defer bound.Stop()
+				r.declinePending(conv, stopNow)
+				return
+			}
+			stopNow()
+			// An attempt ended alone, for its extra usage, can still reach the time limit while its harness is stopped.
+			select {
 			case <-ctx.Done():
 				if r.timeLimitReached(ctx) {
-					r.declinePending(conv)
+					r.declinePending(conv, func() {})
 				}
 			case <-proc.Done():
 			}
@@ -1010,7 +1030,7 @@ func (r *run) runAttempt(ctx context.Context, ad ports.HarnessAdapter, info port
 		}()
 	}
 	grace := time.Duration(*r.eff.Spec.Execution.CancelGraceSeconds) * time.Second
-	proc.Wait(attemptCtx, grace)
+	proc.Wait(waitCtx, grace)
 	r.logEnded(proc.Ended())
 	close(stopProgress)
 	<-progressDone
