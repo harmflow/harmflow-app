@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { AddCustomEntry, HarnessInventory, ToolRow } from "../../components/Harnesses";
@@ -36,39 +36,39 @@ export function AgentsSection({ report }: { report: DraftReport }) {
         }
       >
         <div className="inventory-grid">
-          {harnesses.map((h) => (
-            <HarnessInventory key={h.id} harness={h} locale={i18n.language} onDraft={report} />
-          ))}
+          {harnesses.map((h) => {
+            const entry = settings?.quota?.[h.id];
+            // A change to one of a tool's two settings keeps the other, and the other tools' entries.
+            const save = (change: { maxPercent?: number; checkIntervalMinutes?: number }) =>
+              void patch({ quota: { ...(settings?.quota ?? {}), [h.id]: { ...entry, maxPercent: entry?.maxPercent ?? FULL_SHARE, ...change } } });
+            // Each tool's quota settings sit in its own card, whose header names the tool. The visible label leaves the
+            // tool unnamed; a hidden prefix keeps it in each control's accessible name, read apart from the card.
+            const named = (label: string) => (
+              <>
+                <span className="sr-only">{`${h.name || t(`harness.names.${h.id}`)}: `}</span>
+                {label}
+              </>
+            );
+            const quota = (
+              <>
+                <SettingRow id={`settings-quota-${h.id}`} label={named(t("settings.quotaShare"))} hint={t("settings.quotaShareHint")}>
+                  <QuotaShareSlider id={`settings-quota-${h.id}`} value={entry?.maxPercent ?? FULL_SHARE} onSave={(share) => save({ maxPercent: share })} />
+                </SettingRow>
+                <SettingRow id={`settings-quota-interval-${h.id}`} label={named(t("settings.quotaInterval"))} hint={t("settings.quotaIntervalHint")}>
+                  <QuotaIntervalField
+                    id={`settings-quota-interval-${h.id}`}
+                    draft={`quotaInterval-${h.id}`}
+                    value={entry?.checkIntervalMinutes ?? DEFAULT_QUOTA_CHECK_MINUTES}
+                    onSave={(minutes) => save({ checkIntervalMinutes: minutes })}
+                    onDraft={report}
+                  />
+                </SettingRow>
+              </>
+            );
+            return <HarnessInventory key={h.id} harness={h} locale={i18n.language} onDraft={report} quota={quota} />;
+          })}
         </div>
         <AddCustomEntry onDraft={report} />
-      </Panel>
-      <Panel title={t("settings.subheads.quota")}>
-        {harnesses.map((h) => {
-          const entry = settings?.quota?.[h.id];
-          // A change to one of a tool's two settings keeps the other, and the other tools' entries.
-          const save = (change: { maxPercent?: number; checkIntervalMinutes?: number }) =>
-            void patch({ quota: { ...(settings?.quota ?? {}), [h.id]: { ...entry, maxPercent: entry?.maxPercent ?? FULL_SHARE, ...change } } });
-          return (
-            <Fragment key={h.id}>
-              <SettingRow id={`settings-quota-${h.id}`} label={t("settings.quotaShare", { harness: h.name })} hint={t("settings.quotaShareHint")}>
-                <QuotaShareSlider id={`settings-quota-${h.id}`} value={entry?.maxPercent ?? FULL_SHARE} onSave={(share) => save({ maxPercent: share })} />
-              </SettingRow>
-              <SettingRow
-                id={`settings-quota-interval-${h.id}`}
-                label={t("settings.quotaInterval", { harness: h.name })}
-                hint={t("settings.quotaIntervalHint")}
-              >
-                <QuotaIntervalField
-                  id={`settings-quota-interval-${h.id}`}
-                  draft={`quotaInterval-${h.id}`}
-                  value={entry?.checkIntervalMinutes ?? DEFAULT_QUOTA_CHECK_MINUTES}
-                  onSave={(minutes) => save({ checkIntervalMinutes: minutes })}
-                  onDraft={report}
-                />
-              </SettingRow>
-            </Fragment>
-          );
-        })}
       </Panel>
       <Panel title={t("settings.subheads.systemPrompt")}>
         <SystemPromptField value={settings?.systemPrompt ?? ""} onDraft={report} />

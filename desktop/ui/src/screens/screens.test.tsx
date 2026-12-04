@@ -1911,8 +1911,8 @@ describe("settings sections", () => {
     ],
     [
       "agents",
-      ["Ferramentas de IA", "Cota", "Prompt de sistema geral", "Ferramentas de linha de comando"],
-      ["Detectar de novo", "Claude Code", "Definir caminho", "parte de cada janela da cota", "Instruções para todas as sessões"],
+      ["Ferramentas de IA", "Prompt de sistema geral", "Ferramentas de linha de comando"],
+      ["Detectar de novo", "Claude Code", "Definir caminho", "Parte de cada janela da cota", "Instruções para todas as sessões"],
     ],
     ["paths", ["Variáveis de caminho", "Pastas permitidas"], ["PROJECTS_ROOT", "/srv/repos", "Adicionar variável", "Adicionar pasta"]],
     ["daemon", ["Estado", "Inicialização"], ["Em execução agora", "Parar o daemon", "Iniciar o daemon automaticamente com o sistema"]],

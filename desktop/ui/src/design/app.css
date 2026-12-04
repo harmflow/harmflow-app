@@ -4300,6 +4300,24 @@ button.list-row--error:hover {
   border-radius: var(--hf-radius-md);
 }
 
+/* A card's quota settings, under its details; the slider gives up width before the card scrolls sideways */
+.inventory__quota {
+  margin-top: var(--hf-space-1);
+  padding-top: var(--hf-space-3);
+  border-top: 1px solid var(--hf-color-border);
+}
+
+.inventory__quota .quota-share {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.inventory__quota .quota-share__range {
+  flex: 0 1 180px;
+  width: auto;
+  min-width: 0;
+}
+
 .installations {
   display: flex;
   flex-direction: column;

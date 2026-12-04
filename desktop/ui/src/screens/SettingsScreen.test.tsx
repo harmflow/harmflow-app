@@ -489,6 +489,37 @@ describe("the AI tools section's quota shares", () => {
     await settle();
   }
 
+  // harmflow-app#1242: each tool's quota settings sit in its own card, and no Quota panel lists them apart. The
+  // visible labels leave the card's tool unnamed, while each control's accessible name, its label's whole text, keeps it.
+  it("puts each AI tool's quota controls in that tool's card, with labels that leave the card's tool unnamed", async () => {
+    patchStateForTests({ harnesses: [claudeCode, codex], tools });
+    await open("agents");
+
+    /** The text a label shows on screen, without its visually hidden parts. */
+    const visible = (label: HTMLLabelElement) => {
+      const shown = label.cloneNode(true) as HTMLLabelElement;
+      shown.querySelectorAll(".sr-only").forEach((hidden) => hidden.remove());
+      return text(shown);
+    };
+    for (const [id, name] of [
+      ["claude-code", "Claude Code"],
+      ["codex", "Codex"],
+    ]) {
+      const group = inventory(name).querySelector(".inventory__quota")!;
+      expect(group.getAttribute("role")).toBe("group");
+      expect(group.getAttribute("aria-label")).toBe(name);
+      expect(group.querySelector(`#settings-quota-${id}`)).not.toBeNull();
+      expect(group.querySelector(`#settings-quota-interval-${id}`)).not.toBeNull();
+      expect(
+        [...group.querySelectorAll<HTMLLabelElement>("label.setting-row__label")].map((l) => [visible(l), text(l), l.htmlFor]),
+      ).toEqual([
+        ["Share of each quota window HarmFlow may spend", `${name}: Share of each quota window HarmFlow may spend`, `settings-quota-${id}`],
+        ["Minutes between quota checks", `${name}: Minutes between quota checks`, `settings-quota-interval-${id}`],
+      ]);
+    }
+    expect(panel("Quota")).toBeNull();
+  });
+
   it("shows each AI tool's share, the whole quota when none is set, from 1% to 100%", async () => {
     daemon.settings = { ...daemon.settings, quota: { codex: { maxPercent: 80 } } };
     patchStateForTests({ harnesses: [claudeCode, codex], tools });
