@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/harmflow/harmflow-app/daemon/internal/domain"
 	"github.com/harmflow/harmflow-app/daemon/internal/ports"
@@ -81,6 +82,13 @@ func (r *run) answerApproval(conv ports.Conversation, q domain.ApprovalRequest, 
 	if err := conv.Answer(q.ID, d); err != nil {
 		return err
 	}
+	r.recordAnswer(q, d, by)
+	return nil
+}
+
+// recordAnswer records one decision, with who gave it and when, and gives the step back to the harness once no request
+// waits.
+func (r *run) recordAnswer(q domain.ApprovalRequest, d domain.ApprovalDecision, by string) {
 	payload := q.Payload()
 	payload["decision"], payload["by"], payload["answeredAt"] = string(d), by, r.a.now()
 	text := domain.T("approval_answered", "The owner answered {{decision}}", "decision", string(d))
@@ -90,16 +98,42 @@ func (r *run) answerApproval(conv ports.Conversation, q domain.ApprovalRequest, 
 	}
 	r.event(domain.Event{Type: domain.EventApprovalAnswered, Payload: payload}.Says(text))
 	r.afterApproval()
-	return nil
 }
 
-// declinePending declines every request that still waits, as the time limit does.
-func (r *run) declinePending(conv ports.Conversation) {
+// declineWait bounds how long the stop of a harness at the time limit waits for the declines to be written: a harness
+// whose stdin is full, since it no longer reads it, is stopped all the same.
+const declineWait = time.Second
+
+// declinePending declines every request that still waits, as the time limit does. It sends every decline first, then
+// calls sent, so that each one reaches the harness before what sent starts, such as the signal that stops it; then it
+// records them. A decline that could not be sent, since the harness's stdin is closed, is recorded all the same: the
+// time limit declined the request, and the execution says so. One the owner answered meanwhile is the owner's, recorded
+// with that answer.
+func (r *run) declinePending(conv ports.Conversation, sent func()) {
+	var declined []domain.ApprovalRequest
 	for _, q := range conv.Pending() {
-		if err := r.answerApproval(conv, q, domain.ApprovalDecline, approvalByTimeLimit); err != nil {
+		if err := conv.Answer(q.ID, domain.ApprovalDecline); err != nil {
+			if !isPending(conv, q.ID) {
+				continue
+			}
 			r.a.log.Printf("execution %s: declining approval %s at the time limit: %v", r.x.ID, q.ID, err)
 		}
+		declined = append(declined, q)
 	}
+	sent()
+	for _, q := range declined {
+		r.recordAnswer(q, domain.ApprovalDecline, approvalByTimeLimit)
+	}
+}
+
+// isPending reports whether the request id still waits for an answer.
+func isPending(conv ports.Conversation, id string) bool {
+	for _, q := range conv.Pending() {
+		if q.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // declineLate declines a request that arrived after the time limit, recording only its answer. It records no request:
