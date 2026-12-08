@@ -1222,6 +1222,10 @@ func sessionContext(general, harmflow string) string {
 	return "## The user's general instructions\n\n" + general + "\n\n## HarmFlow's orchestration context\n\n" + harmflow
 }
 
+// reportWarningCodes are the codes execution-report.schema.json allows a warning, as the context shows them: a session
+// shown only "warnings":[...] wrote a warning as a string, and the daemon ignored the whole report.
+const reportWarningCodes = "repository_unprotected|conflicting_activity|other"
+
 // harmflowContext is HarmFlow's orchestration context for the session: where to find the task's parameters and
 // history, and where to leave progress and the report. It never changes what the task does, so it names neither the
 // task's id nor its name, which a prompt may share with its subject, and it points at context.json only when the
@@ -1238,7 +1242,7 @@ Execution directory: %s
 		b.WriteString("- context.json: the task's parameters and history — its work items with their status, resumes, and failures, interrupted executions with their last operation, and previous attempts of this execution, each with its work items' branch and head commit, last test result, and changed files. Read it when the task works on items such as issues; context.schema.json in the same directory describes each field.\n")
 	}
 	b.WriteString(`- progress.jsonl: append one JSON object per line as you reach each step, so the user can follow the execution. Types: step.started {"phase":"preparing|running|testing|publishing","message"}, work_item.selected {"workItem":"owner/repo#123","message":"<title>","repository"}, workspace.changed {"message","branch"}, test.started {"message":"<command>"}, test.completed {"status":"passed|failed|not_run","message"}, pull_request.created and pull_request.updated {"url","number","workItem","branch"}, repository.unprotected {"repository","message"}.
-- report.json: write it once, at the end, following execution-report.schema.json in the same directory: {"outcome":"completed|no_work|needs_attention|failed","summary","lastOperation","workItems":[...],"warnings":[...]}. The summary is your answer to the task in a few sentences. Use no_work when nothing was eligible; it is not a failure.
+- report.json: write it once, at the end, following execution-report.schema.json in the same directory: {"outcome":"completed|no_work|needs_attention|failed","summary","lastOperation","workItems":[{"key":"owner/repo#123",...}],"warnings":[{"code":"` + reportWarningCodes + `","message"}]}. Each warning is an object, never a string; use the code other for anything the other codes do not name. The summary is your answer to the task in a few sentences. Use no_work when nothing was eligible; it is not a failure.
 `)
 	if len(r.extra) > 0 {
 		b.WriteString("Repositories, by local path:\n")
