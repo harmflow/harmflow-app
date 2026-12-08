@@ -3750,6 +3750,35 @@ func TestContextNeverNamesTheTask(t *testing.T) {
 	contextNeverNamesTheTask(t, nil)
 }
 
+// harmflow-app#1247: the context shows a warning as an object with the codes the report's schema allows, since a
+// session shown only "warnings":[...] wrote a warning as a string, and the daemon ignored the whole report.
+func TestContextShowsAWarningsShape(t *testing.T) {
+	r := &run{x: &domain.Execution{ID: "exec-shape", Trigger: domain.TriggerManual}}
+	ctx := r.harmflowContext(1, nil)
+	if !strings.Contains(ctx, `"warnings":[{"code":"`+reportWarningCodes+`","message"}]`) {
+		t.Errorf("the context does not show a warning's shape:\n%s", ctx)
+	}
+	var s struct {
+		Properties struct {
+			Warnings struct {
+				Items struct {
+					Properties struct {
+						Code struct {
+							Enum []string `json:"enum"`
+						} `json:"code"`
+					} `json:"properties"`
+				} `json:"items"`
+			} `json:"warnings"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(contracts.ExecutionReportSchema, &s); err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Join(s.Properties.Warnings.Items.Properties.Code.Enum, "|"); reportWarningCodes != want {
+		t.Errorf("the context shows the codes %q, want the schema's %q", reportWarningCodes, want)
+	}
+}
+
 // harmflow-app#950: the check of the task files once every harness is detected validates again only the files the
 // daemon loaded at start. A task created through the API while a detection still runs was validated in full by its
 // creation: the check prepares no harness for it and announces no update of it, and still checks the file loaded at
