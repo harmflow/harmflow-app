@@ -68,6 +68,29 @@ func TestReadQuota(t *testing.T) {
 	}
 }
 
+// A plan window line is read whatever segments the CLI puts between the use and the reset, as Claude Code 2.1.341
+// puts the time gone in the window: a line skipped there would leave its window out of the reading, unseen.
+func TestParseUsageReportSegments(t *testing.T) {
+	for _, c := range []struct {
+		name, line string
+		want       domain.QuotaWindow
+	}{
+		{"the time gone before the reset", "Current session: 94% used · 4h 49m of 5h · resets Dec 12 at 12am (America/Sao_Paulo)",
+			domain.QuotaWindow{Name: "Current session", UsedPercent: 94, Resets: "Dec 12 at 12am (America/Sao_Paulo)"}},
+		{"the time gone with no reset", "Current session: 12.5% used · 10m of 5h",
+			domain.QuotaWindow{Name: "Current session", UsedPercent: 12.5}},
+		{"no segment", "Current week (Fable): 0% used",
+			domain.QuotaWindow{Name: "Current week (Fable)"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			q := parseUsageReport("You are currently using your subscription\n\n" + c.line + "\n")
+			if len(q.Windows) != 1 || q.Windows[0] != c.want {
+				t.Errorf("parseUsageReport(%q) windows = %+v, want [%+v]", c.line, q.Windows, c.want)
+			}
+		})
+	}
+}
+
 // A usage report that never comes ends at the read's bound, long before the stand-in would answer: the read is a
 // command that failed, and the stand-in's process is gone once it returns.
 func TestReadQuotaThatTimesOut(t *testing.T) {
