@@ -18,8 +18,24 @@ import (
 const defaultQuotaTimeout = 20 * time.Second
 
 // usageLineRe reads one plan window of the usage report, as "Current session: 4% used · resets Oct 27 at 1:39pm
-// (America/Sao_Paulo)" or "Current week (all models): 20% used".
-var usageLineRe = regexp.MustCompile(`(?m)^[ \t]*(Current [^:\n]+):[ \t]*(\d+(?:\.\d+)?)%[ \t]+used(?:[ \t]*·[ \t]*resets[ \t]+([^\n]*?))?[ \t]*$`)
+// (America/Sao_Paulo)", "Current week (all models): 20% used", or, as Claude Code 2.1.341 prints it, "Current session:
+// 94% used · 4h 49m of 5h · resets Dec 12 at 12am (America/Sao_Paulo)". Its last group holds every "·" segment after
+// the use, which usageResets reads the reset from.
+var usageLineRe = regexp.MustCompile(`(?m)^[ \t]*(Current [^:\n]+):[ \t]*(\d+(?:\.\d+)?)%[ \t]+used((?:[ \t]*·[^·\n]*)*)$`)
+
+// resetsPrefix starts the segment of a usage line that says when its window resets.
+const resetsPrefix = "resets "
+
+// usageResets is the reset the segments of a usage line name, in the CLI's own words, or "" when none does. A segment
+// of another kind, such as the time gone in the window, is skipped.
+func usageResets(segments string) string {
+	for s := range strings.SplitSeq(segments, "·") {
+		if s = strings.TrimSpace(s); strings.HasPrefix(s, resetsPrefix) {
+			return strings.TrimSpace(strings.TrimPrefix(s, resetsPrefix))
+		}
+	}
+	return ""
+}
 
 // ReadQuota implements ports.QuotaReader with `claude -p "/usage"`, which runs no turn and makes no model call: the
 // plan windows it prints, each reset in the CLI's own words. A custom entry's report is its own account's, read with
@@ -50,7 +66,7 @@ func parseUsageReport(out string) domain.Quota {
 		if err != nil {
 			continue
 		}
-		q.Windows = append(q.Windows, domain.QuotaWindow{Name: m[1], UsedPercent: used, Resets: m[3]})
+		q.Windows = append(q.Windows, domain.QuotaWindow{Name: m[1], UsedPercent: used, Resets: usageResets(m[3])})
 	}
 	return q
 }
