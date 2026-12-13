@@ -345,7 +345,7 @@ func newClaudeApp(t *testing.T) (*App, string) {
 	}
 	cc := &claudecode.Adapter{Home: t.TempDir(), PathEnv: t.TempDir(), KnownLocations: []string{}}
 	a, err := New(Deps{Paths: paths, Version: "test", Location: time.UTC, Tasks: tasks, State: state,
-		Executions: execs, Events: events, Validator: v, TickInterval: time.Hour, Logger: log.New(io.Discard, "", 0),
+		Executions: execs, Events: events, Validator: v, TickInterval: time.Hour, QuotaTick: time.Hour, Logger: log.New(io.Discard, "", 0),
 		Harnesses: []ports.HarnessAdapter{cc, &fakeHarness{id: domain.HarnessCodex}}})
 	if err != nil {
 		t.Fatal(err)

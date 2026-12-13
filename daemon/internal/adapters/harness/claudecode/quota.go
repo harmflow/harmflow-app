@@ -40,22 +40,53 @@ func usageResets(segments string) string {
 // ReadQuota implements ports.QuotaReader with `claude -p "/usage"`, which runs no turn and makes no model call: the
 // plan windows it prints, each reset in the CLI's own words. A custom entry's report is its own account's, read with
 // its assignments.
+//
+// The report holds no plan window under a long-lived token (harmflow-app#1254), so where the saved token signs the
+// installation in, the report is read without it, on the CLI's own sign-in: whether that sign-in is the token's account
+// is not checked. When that read gives no plan window either, the CLI has no sign-in of its own that reads the quota,
+// and the error says the token cannot read it; a read that runs out of time is still a command that failed.
 func (a *Adapter) ReadQuota(ctx context.Context, info ports.HarnessInfo) (domain.Quota, error) {
 	timeout := a.quotaTimeout
 	if timeout == 0 {
 		timeout = defaultQuotaTimeout
 	}
-	out, _, err := procutil.Output(ctx, timeout, a.installationEnv(info, a.env()), info.Path, "-p", "/usage")
-	if err != nil {
+	env := a.installationEnv(info, a.env())
+	byToken := a.tokenSignsIn(info) && a.savedToken() != ""
+	if byToken {
+		env = withoutToken(env)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	out, _, err := procutil.Output(readCtx, timeout, env, info.Path, "-p", "/usage")
+	if err != nil && (!byToken || readCtx.Err() != nil) {
 		return domain.Quota{}, domain.TextErr("command_failed", "{{command}} failed: {{detail}}",
 			"command", `claude -p "/usage"`, "detail", err.Error())
 	}
 	q := parseUsageReport(out)
-	if len(q.Windows) == 0 {
+	switch {
+	case byToken && (err != nil || len(q.Windows) == 0):
+		return domain.Quota{}, domain.TextErr("quota_token_unreadable",
+			"{{harness}}'s plan quota cannot be read with a long-lived token, and the CLI has no sign-in of its own that reads it",
+			"harness", Name)
+	case len(q.Windows) == 0:
 		return domain.Quota{}, domain.TextErr("quota_report_unrecognized",
 			"{{harness}}'s usage report names no plan window HarmFlow can read", "harness", Name)
 	}
 	return q, nil
+}
+
+// savedToken is the long-lived token UseToken set, "" when none is.
+func (a *Adapter) savedToken() string {
+	a.tokenMu.Lock()
+	defer a.tokenMu.Unlock()
+	return a.token
+}
+
+// withoutToken is env without the long-lived token's variable, in a copy.
+func withoutToken(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		return strings.HasPrefix(kv, tokenVariable+"=")
+	})
 }
 
 // parseUsageReport reads the plan windows of the usage report; a line of another shape is skipped.

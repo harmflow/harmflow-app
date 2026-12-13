@@ -631,6 +631,7 @@ export const ptBR: Resources = {
     claude_not_signed_in: "o Claude Code não está conectado; execute `claude` em um terminal e entre na conta",
     antigravity_not_signed_in: "o Antigravity CLI não está conectado; execute `agy` em um terminal e entre com uma conta pessoal do Google",
     quota_report_unrecognized: "o relatório de uso do {{harness}} não traz nenhuma janela do plano que o HarmFlow consiga ler",
+    quota_token_unreadable: "a cota do plano do {{harness}} não pode ser lida com um token de longa duração, e o CLI não tem um login próprio que a leia",
     not_signed_in: "{{name}} não está conectado; execute `{{command}}` em um terminal",
     authentication_unverified: "não foi possível verificar a autenticação",
     codex_requirements_disallow:
@@ -1729,7 +1730,7 @@ export const ptBR: Resources = {
     quotaShare: "Parte de cada janela da cota que o HarmFlow pode gastar",
     quotaShareHint: "Uma tentativa não começa enquanto uma janela estiver nesta parte ou acima dela; uma tentativa em andamento nunca é interrompida por ela. Tarefas que permitem uso extra não são retidas.",
     quotaInterval: "Minutos entre verificações da cota",
-    quotaIntervalHint: "Por quanto tempo uma leitura da cota vale antes que uma tentativa a leia de novo; uma leitura que falha espera mais a cada vez, até uma hora. Um intervalo maior consulta menos o endpoint de uso, e uma tentativa pode verificar uma cota com até essa idade.",
+    quotaIntervalHint: "Com que frequência a cota é lida, haja ou não uma tarefa rodando; uma tentativa verifica a leitura mais recente, e uma leitura que falha espera mais a cada vez, até uma hora. Um intervalo maior consulta menos o endpoint de uso, e uma tentativa pode verificar uma cota com até essa idade.",
     cleanWorkspaces: "Limpar workspaces",
     cleanWorkspacesHint: "Remove worktrees cujo item de trabalho terminou. PRs em rascunho ainda em andamento são mantidos.",
     cleanResult: "{{removed}} removidos, {{kept}} mantidos.",

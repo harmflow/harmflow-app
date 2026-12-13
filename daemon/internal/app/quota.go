@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -85,6 +86,56 @@ func (a *App) quota(ctx context.Context, ad ports.HarnessAdapter, info ports.Har
 	a.mu.Unlock()
 	a.storeQuota(key, q)
 	return q, true, nil
+}
+
+// quotaLoop reads the quota of every installation detection found on a schedule, whether or not a task runs
+// (harmflow-app#1254): each QuotaTick, readQuotas reads again each one whose reading, or failed read, no longer stands.
+// So an attempt checks the reading this loop keeps, and reads the quota itself only when none stands yet, as right
+// after the daemon starts.
+func (a *App) quotaLoop(ctx context.Context) {
+	defer a.wg.Done()
+	t := time.NewTicker(a.d.QuotaTick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			a.readQuotas(ctx)
+		}
+	}
+}
+
+// readQuotas reads, one at a time, the quota of each detected installation of each harness whose adapter reads one —
+// the one in use, the other homes, and the custom entries — whose reading or failed read no longer stands. A read that
+// fails is kept, and waits as before an attempt (quotaFailure.stands). The installations are those detection last
+// found: a harness not detected yet is read once it is.
+func (a *App) readQuotas(ctx context.Context) {
+	ids := slices.Sorted(maps.Keys(a.adapters))
+	for _, id := range ids {
+		ad := a.adapters[id]
+		if _, ok := ad.(ports.QuotaReader); !ok {
+			continue
+		}
+		a.mu.Lock()
+		info, ok := a.inventory[id]
+		a.mu.Unlock()
+		if !ok {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, inst := range append([]ports.HarnessInfo{info}, append(slices.Clone(info.Homes), info.CustomEntries...)...) {
+			key := quotaKey(id, inst.InstallationID)
+			if !inst.Detected || inst.Path == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			if ctx.Err() != nil {
+				return
+			}
+			_, _, _ = a.quota(ctx, ad, inst)
+		}
+	}
 }
 
 // quotaKey is what an installation's quota reading is kept under: the harness, and the installation when it has an

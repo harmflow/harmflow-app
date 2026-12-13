@@ -683,7 +683,7 @@ func (e *env) start(t *testing.T, configure ...func(*env)) {
 	a, err := New(Deps{Paths: e.paths, Version: "test", Revision: e.revision, Dirty: e.dirty, Clock: e.clock,
 		Wake: e.wake, Location: loc, Tasks: tasks,
 		Templates: templates, State: e.state, Executions: e.records, Events: e.events, Validator: v, Harnesses: harnesses,
-		Service: e.service, SystemJobs: e.systemJobs, Workspace: &workspace.Reader{}, TickInterval: time.Hour, TimeoutUnit: e.timeoutUnit,
+		Service: e.service, SystemJobs: e.systemJobs, Workspace: &workspace.Reader{}, TickInterval: time.Hour, QuotaTick: time.Hour, TimeoutUnit: e.timeoutUnit,
 		SignInTimeout: e.signInTimeout, HarnessTokens: e.harnessTokens, Identify: e.identify,
 		StopDetectionWait: e.stopDetectionWait, StopExecutionsWait: e.stopExecutionsWait,
 		StartedByLoginAgent: e.loginAgent, Logger: logger})

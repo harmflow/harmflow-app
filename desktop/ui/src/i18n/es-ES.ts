@@ -633,6 +633,7 @@ export const esES: Resources = {
     claude_not_signed_in: "Claude Code no tiene la sesión iniciada; ejecuta `claude` en una terminal e inicia sesión",
     antigravity_not_signed_in: "Antigravity CLI no tiene la sesión iniciada; ejecuta `agy` en una terminal e inicia sesión con una cuenta personal de Google",
     quota_report_unrecognized: "el informe de uso de {{harness}} no nombra ninguna ventana del plan que HarmFlow pueda leer",
+    quota_token_unreadable: "la cuota del plan de {{harness}} no se puede leer con un token de larga duración, y la CLI no tiene un inicio de sesión propio que la lea",
     not_signed_in: "{{name}} no tiene la sesión iniciada; ejecuta `{{command}}` en una terminal",
     authentication_unverified: "no se pudo verificar la autenticación",
     codex_requirements_disallow:
@@ -1728,7 +1729,7 @@ export const esES: Resources = {
     quotaShare: "Parte de cada ventana de la cuota que HarmFlow puede gastar",
     quotaShareHint: "Un intento no empieza mientras una ventana esté en esta parte o por encima; un intento en curso nunca se detiene por ella. Las tareas que permiten uso extra no se retienen.",
     quotaInterval: "Minutos entre comprobaciones de la cuota",
-    quotaIntervalHint: "Cuánto vale una lectura de la cuota antes de que un intento la lea de nuevo; una lectura fallida espera más cada vez, hasta una hora. Un intervalo más largo consulta menos el endpoint de uso, y un intento puede comprobar una cuota de hasta esa antigüedad.",
+    quotaIntervalHint: "Con qué frecuencia se lee la cuota, haya o no una tarea en curso; un intento comprueba la lectura más reciente, y una lectura fallida espera más cada vez, hasta una hora. Un intervalo más largo consulta menos el endpoint de uso, y un intento puede comprobar una cuota de hasta esa antigüedad.",
     cleanWorkspaces: "Limpiar espacios de trabajo",
     cleanWorkspacesHint:
       "Elimina los worktrees cuyo elemento de trabajo terminó. Se conservan los PR en borrador aún en curso.",
