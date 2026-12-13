@@ -1578,6 +1578,7 @@ components:
         - claude_not_signed_in
         - antigravity_not_signed_in
         - quota_report_unrecognized
+        - quota_token_unreadable
         - not_signed_in
         - authentication_unverified
         - codex_requirements_disallow
@@ -2900,9 +2901,9 @@ components:
           default: 100
         checkIntervalMinutes:
           description: >-
-            How long a reading of the tool's quota stands before an attempt reads it again, in minutes. A read that
-            fails stands for this interval too, doubled on each failed read in a row, up to an hour or the interval
-            when it is longer. Left out, five minutes.
+            How often the daemon reads the tool's quota, in minutes, whether or not a task runs; an attempt checks
+            the latest reading. A read that fails stands for this interval too, doubled on each failed read in a row,
+            up to an hour or the interval when it is longer. Left out, five minutes.
           type: integer
           minimum: 1
           maximum: 60

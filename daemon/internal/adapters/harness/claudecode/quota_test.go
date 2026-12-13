@@ -68,6 +68,64 @@ func TestReadQuota(t *testing.T) {
 	}
 }
 
+// harmflow-app#1254: under a long-lived token the usage report holds no plan window, so with the saved token signing the
+// installation in, the report is read without it, on the CLI's own sign-in. With no such sign-in, the error says that
+// the token cannot read the quota, not that the report is of an unknown shape; a custom entry with its own token, and a
+// read that runs out of time, are left as they were.
+func TestReadQuotaWithSavedToken(t *testing.T) {
+	// The stand-in prints no plan window while the token is in its environment, as Claude Code 2.1.341 does, and the
+	// report of its own sign-in otherwise.
+	signedIn := "if [ -n \"$" + tokenVariable + "\" ]; then echo 'Usage of your token'; exit 0; fi\ncat <<'EOF'\n" +
+		usageReport + "EOF"
+	signedOut := "if [ -n \"$" + tokenVariable + "\" ]; then echo 'Usage of your token'; exit 0; fi\n" +
+		"echo 'Not logged in · Please run /login' >&2; exit 1"
+	unknownOwn := "if [ -n \"$" + tokenVariable + "\" ]; then echo 'Usage of your token'; exit 0; fi\necho 'Usage: nothing to show'"
+
+	a := &Adapter{Home: tempDir(t)}
+	a.UseToken("saved")
+	q, err := a.ReadQuota(t.Context(), quotaStandIn(t, signedIn))
+	if err != nil || len(q.Windows) != 2 || q.Windows[0].UsedPercent != 100 {
+		t.Errorf("ReadQuota with a token saved and a CLI signed in = %+v, %v; want both plan windows", q, err)
+	}
+	for _, c := range []struct{ name, script string }{
+		{"a CLI with no sign-in of its own", signedOut},
+		{"a CLI whose own report names no plan window", unknownOwn},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := a.ReadQuota(t.Context(), quotaStandIn(t, c.script))
+			if got := domain.TextOf(err); err == nil || got.Key != "quota_token_unreadable" {
+				t.Errorf("ReadQuota = %v (%s), want quota_token_unreadable", err, got.Key)
+			}
+		})
+	}
+
+	t.Run("an entry with its own token", func(t *testing.T) {
+		info := quotaStandIn(t, signedIn)
+		info.EntryEnv = []string{tokenVariable + "=own"}
+		_, err := a.ReadQuota(t.Context(), info)
+		if got := domain.TextOf(err); err == nil || got.Key != "quota_report_unrecognized" {
+			t.Errorf("ReadQuota of an entry with its own token = %v (%s), want quota_report_unrecognized", err, got.Key)
+		}
+	})
+
+	t.Run("a read that runs out of time", func(t *testing.T) {
+		slow := &Adapter{Home: tempDir(t), quotaTimeout: time.Second}
+		slow.UseToken("saved")
+		_, err := slow.ReadQuota(t.Context(), quotaStandIn(t, "exec sleep 30"))
+		if got := domain.TextOf(err); err == nil || got.Key != "command_failed" {
+			t.Errorf("ReadQuota that runs out of time with a token saved = %v (%s), want command_failed", err, got.Key)
+		}
+	})
+
+	t.Run("no token saved", func(t *testing.T) {
+		plain := &Adapter{Home: tempDir(t)}
+		_, err := plain.ReadQuota(t.Context(), quotaStandIn(t, signedOut))
+		if got := domain.TextOf(err); err == nil || got.Key != "command_failed" {
+			t.Errorf("ReadQuota with no token and no sign-in = %v (%s), want command_failed", err, got.Key)
+		}
+	})
+}
+
 // A plan window line is read whatever segments the CLI puts between the use and the reset, as Claude Code 2.1.341
 // puts the time gone in the window: a line skipped there would leave its window out of the reading, unseen.
 func TestParseUsageReportSegments(t *testing.T) {

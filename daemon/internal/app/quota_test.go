@@ -668,3 +668,51 @@ func TestQuotaShareIgnoredWithExtraUsage(t *testing.T) {
 		t.Errorf("attempts %+v, %d switches; want one Claude Code attempt", x.Attempts, x.HarnessSwitches)
 	}
 }
+
+// harmflow-app#1254: the daemon reads the quota of every installation detection found on a schedule, whether or not a
+// task runs, each once its check interval passed, a failed read waiting as before an attempt. An attempt then checks
+// that reading and reads nothing itself, and a reading of a used-up window holds the next execution back.
+func TestQuotaReadOnASchedule(t *testing.T) {
+	e := newEnv(t, func(e *env) { e.claude.homes = []string{"~/.claude", "~/.claude-b"} })
+	e.app.RefreshHarnesses(t.Context())
+	e.create("alone", "")
+	homesRead := func() []string {
+		e.claude.mu.Lock()
+		defer e.claude.mu.Unlock()
+		return slices.Sorted(slices.Values(e.claude.quotaHomes))
+	}
+
+	e.app.readQuotas(t.Context())
+	if got, want := homesRead(), []string{"/homes/~/.claude", "/homes/~/.claude-b"}; !slices.Equal(got, want) {
+		t.Fatalf("readQuotas with no task running read the homes %q, want each installation once: %q", got, want)
+	}
+	e.clock.Advance(4 * time.Minute)
+	e.app.readQuotas(t.Context())
+	if n := e.claude.reads(); n != 2 {
+		t.Errorf("%d quota reads within the check interval, want 2: the readings still stand", n)
+	}
+
+	e.claude.setQuota(sessionFull)
+	e.clock.Advance(time.Minute)
+	e.app.readQuotas(t.Context())
+	if n := e.claude.reads(); n != 4 {
+		t.Errorf("%d quota reads once the check interval passed, want 4: each installation read again", n)
+	}
+	r, _ := e.app.RunTask("alone")
+	x := e.wait(r.ExecutionID, domain.StatusOutOfQuota)
+	if n := e.claude.reads(); n != 4 || len(x.Attempts) != 0 {
+		t.Errorf("%d quota reads and attempts %+v for an execution after the scheduled read, want 4 and none: "+
+			"it checks the reading the schedule took, which holds it back", n, x.Attempts)
+	}
+
+	e.claude.setQuota(func() (domain.Quota, error) {
+		return domain.Quota{}, domain.TextErr("quota_token_unreadable", "the token cannot read the quota")
+	})
+	e.clock.Advance(5 * time.Minute)
+	e.app.readQuotas(t.Context())
+	e.clock.Advance(4 * time.Minute) // the failed read stands for the check interval
+	e.app.readQuotas(t.Context())
+	if n := e.claude.reads(); n != 6 {
+		t.Errorf("%d quota reads after a failed scheduled read, want 6: the failed read waits before the next", n)
+	}
+}

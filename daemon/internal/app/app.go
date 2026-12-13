@@ -121,6 +121,9 @@ type Deps struct {
 	Identify func(ctx context.Context, pid int) (domain.ProcessIdentity, error)
 	// TickInterval is how often the scheduler looks for due firings.
 	TickInterval time.Duration
+	// QuotaTick is how often the daemon looks for an installation whose quota reading no longer stands, a minute when
+	// zero; each is read again once its check interval passed, whether or not a task runs (harmflow-app#1254).
+	QuotaTick time.Duration
 	// TimeoutUnit is what a task's timeoutMinutes counts, a minute when zero; tests shorten it, since a timeout is at
 	// least one minute.
 	TimeoutUnit time.Duration
@@ -305,6 +308,9 @@ func New(d Deps) (*App, error) {
 	if d.TickInterval == 0 {
 		d.TickInterval = 5 * time.Second
 	}
+	if d.QuotaTick == 0 {
+		d.QuotaTick = time.Minute
+	}
 	if d.TimeoutUnit == 0 {
 		d.TimeoutUnit = time.Minute
 	}
@@ -399,10 +405,11 @@ func (a *App) Start(ctx context.Context) error {
 	a.mu.Lock()
 	a.unavailableUntil = a.now() // the daemon was down until now
 	a.mu.Unlock()
-	a.wg.Add(3)
+	a.wg.Add(4)
 	go a.schedulerLoop(ctx)
 	go a.watchLoop(ctx)
 	go a.maintenanceLoop(ctx)
+	go a.quotaLoop(ctx)
 	a.dropWaitingOfDisabled()
 	a.startQueued()
 	a.started.Store(true)

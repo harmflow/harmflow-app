@@ -61,7 +61,7 @@ func newCodexAppOn(t *testing.T, script string) (*App, string) {
 		t.Fatal(err)
 	}
 	a, err := New(Deps{Paths: paths, Version: "test", Location: time.UTC, Tasks: tasks, State: state,
-		Executions: execs, Events: events, Validator: v, TickInterval: time.Hour, Logger: log.New(io.Discard, "", 0),
+		Executions: execs, Events: events, Validator: v, TickInterval: time.Hour, QuotaTick: time.Hour, Logger: log.New(io.Discard, "", 0),
 		Harnesses: []ports.HarnessAdapter{&fakeHarness{id: domain.HarnessClaudeCode}, cx}})
 	if err != nil {
 		t.Fatal(err)

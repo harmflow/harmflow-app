@@ -618,6 +618,7 @@ export const enUS = {
     claude_not_signed_in: "Claude Code is not signed in; run `claude` in a terminal and sign in",
     antigravity_not_signed_in: "the Antigravity CLI is not signed in; run `agy` in a terminal and sign in with a personal Google account",
     quota_report_unrecognized: "{{harness}}'s usage report names no plan window HarmFlow can read",
+    quota_token_unreadable: "{{harness}}'s plan quota cannot be read with a long-lived token, and the CLI has no sign-in of its own that reads it",
     not_signed_in: "{{name}} is not signed in; run `{{command}}` in a terminal",
     authentication_unverified: "authentication could not be verified",
     codex_requirements_disallow:
@@ -1701,7 +1702,7 @@ export const enUS = {
     quotaShare: "Share of each quota window HarmFlow may spend",
     quotaShareHint: "An attempt does not start while a window is at or above this share; a running attempt is never stopped by it. Tasks that allow extra usage are not held back.",
     quotaInterval: "Minutes between quota checks",
-    quotaIntervalHint: "How long a reading of the quota stands before an attempt reads it again; a failed read waits longer each time, up to an hour. A longer interval reads the usage endpoint less often, and an attempt may check a quota up to that old.",
+    quotaIntervalHint: "How often the quota is read, whether or not a task runs; an attempt checks the latest reading, and a failed read waits longer each time, up to an hour. A longer interval reads the usage endpoint less often, and an attempt may check a quota up to that old.",
     cleanWorkspaces: "Clean workspaces",
     cleanWorkspacesHint: "Removes worktrees whose work item has ended. Draft PRs still in progress are kept.",
     cleanResult: "{{removed}} removed, {{kept}} kept.",
