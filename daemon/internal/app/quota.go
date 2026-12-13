@@ -45,6 +45,14 @@ func (f quotaFailure) stands(interval time.Duration) time.Duration {
 // with its error and reads nothing, even beside a reading a running attempt reported since. Each installation runs
 // under its own account, so each keeps a reading of its own.
 func (a *App) quota(ctx context.Context, ad ports.HarnessAdapter, info ports.HarnessInfo) (q domain.Quota, read bool, err error) {
+	return a.quotaDue(ctx, ad, info, 0)
+}
+
+// quotaDue is quota with a reading, or a failed read, counted as due early by slack: the scheduled read passes half its
+// tick, so a reading that would expire a moment after a tick, the reads before it in that tick having taken seconds, is
+// read at that tick rather than a whole tick late (harmflow-app#1254). An attempt passes none.
+func (a *App) quotaDue(ctx context.Context, ad ports.HarnessAdapter, info ports.HarnessInfo, slack time.Duration) (
+	q domain.Quota, read bool, err error) {
 	reader, ok := ad.(ports.QuotaReader)
 	if !ok {
 		return domain.Quota{}, false, nil
@@ -65,9 +73,9 @@ func (a *App) quota(ctx context.Context, ad ports.HarnessAdapter, info ports.Har
 	a.mu.Unlock()
 	interval := a.quotaInterval(ad.ID())
 	switch {
-	case failing && a.now().Sub(failed.at) < failed.stands(interval):
+	case failing && a.now().Sub(failed.at) < failed.stands(interval)-slack:
 		return domain.Quota{}, true, failed.err
-	case !failing && kept && a.now().Sub(last.at) < interval:
+	case !failing && kept && a.now().Sub(last.at) < interval-slack:
 		return last.quota, true, nil
 	}
 	// A read stands from when it began, not from when it returned: a read takes seconds, and a reading stamped at its
@@ -104,16 +112,16 @@ func (a *App) quotaLoop(ctx context.Context, tick time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			a.readQuotas(ctx)
+			a.readQuotas(ctx, tick/2)
 		}
 	}
 }
 
 // readQuotas reads, one at a time, the quota of each detected installation of each harness whose adapter reads one —
 // the one in use, the other homes, and the custom entries — whose reading or failed read no longer stands. A read that
-// fails is kept, and waits as before an attempt (quotaFailure.stands). The installations are those detection last
-// found: a harness not detected yet is read once it is.
-func (a *App) readQuotas(ctx context.Context) {
+// fails is kept, and waits as before an attempt (quotaFailure.stands). A reading due within slack of now counts as due
+// (quotaDue). The installations are those detection last found: a harness not detected yet is read once it is.
+func (a *App) readQuotas(ctx context.Context, slack time.Duration) {
 	ids := slices.Sorted(maps.Keys(a.adapters))
 	for _, id := range ids {
 		ad := a.adapters[id]
@@ -136,7 +144,7 @@ func (a *App) readQuotas(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			_, _, _ = a.quota(ctx, ad, inst)
+			_, _, _ = a.quotaDue(ctx, ad, inst, slack)
 		}
 	}
 }

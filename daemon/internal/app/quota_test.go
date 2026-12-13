@@ -683,19 +683,19 @@ func TestQuotaReadOnASchedule(t *testing.T) {
 		return slices.Sorted(slices.Values(e.claude.quotaHomes))
 	}
 
-	e.app.readQuotas(t.Context())
+	e.app.readQuotas(t.Context(), 0)
 	if got, want := homesRead(), []string{"/homes/~/.claude", "/homes/~/.claude-b"}; !slices.Equal(got, want) {
 		t.Fatalf("readQuotas with no task running read the homes %q, want each installation once: %q", got, want)
 	}
 	e.clock.Advance(4 * time.Minute)
-	e.app.readQuotas(t.Context())
+	e.app.readQuotas(t.Context(), 0)
 	if n := e.claude.reads(); n != 2 {
 		t.Errorf("%d quota reads within the check interval, want 2: the readings still stand", n)
 	}
 
 	e.claude.setQuota(sessionFull)
 	e.clock.Advance(time.Minute)
-	e.app.readQuotas(t.Context())
+	e.app.readQuotas(t.Context(), 0)
 	if n := e.claude.reads(); n != 4 {
 		t.Errorf("%d quota reads once the check interval passed, want 4: each installation read again", n)
 	}
@@ -710,12 +710,12 @@ func TestQuotaReadOnASchedule(t *testing.T) {
 		return domain.Quota{}, domain.TextErr("quota_token_unreadable", "the token cannot read the quota")
 	})
 	e.clock.Advance(5 * time.Minute)
-	e.app.readQuotas(t.Context())
+	e.app.readQuotas(t.Context(), 0)
 	if n := e.claude.reads(); n != 6 {
 		t.Errorf("%d quota reads once the interval passed again, want 6: both installations read, and both fail", n)
 	}
 	e.clock.Advance(4 * time.Minute) // the failed read stands for the check interval
-	e.app.readQuotas(t.Context())
+	e.app.readQuotas(t.Context(), 0)
 	if n := e.claude.reads(); n != 6 {
 		t.Errorf("%d quota reads while the failed scheduled read stands, want 6: it waits before the next", n)
 	}
@@ -731,7 +731,7 @@ func TestScheduledReadStandsFromItsStart(t *testing.T) {
 		e.clock.Advance(4 * time.Second) // as long as `claude -p "/usage"` takes
 		return domain.Quota{}, nil
 	})
-	e.app.readQuotas(t.Context())
+	e.app.readQuotas(t.Context(), 0)
 	e.clock.Advance(5*time.Minute - 4*time.Second - time.Second) // a second before the interval since the read began
 	r, _ := e.app.RunTask("t")
 	e.wait(r.ExecutionID, domain.StatusCompleted)
@@ -739,9 +739,28 @@ func TestScheduledReadStandsFromItsStart(t *testing.T) {
 		t.Errorf("%d quota reads for an attempt inside the interval, want 1: it checks the scheduled reading", n)
 	}
 	e.clock.Advance(time.Second) // the interval since the read began
-	e.app.readQuotas(t.Context())
+	e.app.readQuotas(t.Context(), 0)
 	if n := e.claude.reads(); n != 2 {
 		t.Errorf("%d quota reads at the tick one interval after the read began, want 2: the reading no longer stands", n)
+	}
+}
+
+// The tick one interval after a read can come a moment before the interval ends, when the reads ahead of it took a
+// little longer than a cycle before: the scheduled read counts a reading due within half its tick, so it reads at that
+// tick, not a whole tick late; at the tick before, the reading still stands.
+func TestScheduledReadIsDueWithinHalfATick(t *testing.T) {
+	e := newEnv(t)
+	e.app.RefreshHarnesses(t.Context())
+	e.app.readQuotas(t.Context(), 30*time.Second)
+	e.clock.Advance(4 * time.Minute) // the tick before the interval ends
+	e.app.readQuotas(t.Context(), 30*time.Second)
+	if n := e.claude.reads(); n != 1 {
+		t.Errorf("%d quota reads a tick before the interval ends, want 1: the reading still stands", n)
+	}
+	e.clock.Advance(time.Minute - 3*time.Second) // three seconds short of the interval
+	e.app.readQuotas(t.Context(), 30*time.Second)
+	if n := e.claude.reads(); n != 2 {
+		t.Errorf("%d quota reads 3 s before the interval ends, want 2: the reading is due within half a tick", n)
 	}
 }
 
