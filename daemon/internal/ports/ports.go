@@ -170,8 +170,8 @@ type HarnessInfo struct {
 	// cite, sorted, the built-ins left out; empty when the list could not be read or holds none, and on the harness
 	// itself.
 	Skills []string `json:"skills,omitempty"`
-	// Quota is the last reading of the own quota of an entry of Homes or CustomEntries, by the check before an attempt
-	// on it or a running one's report; nil before any, and on the harness itself.
+	// Quota is the last reading of the own quota of an entry of Homes or CustomEntries, by the daemon's scheduled read,
+	// the check before an attempt on it, or a running one's report; nil before any, and on the harness itself.
 	Quota    *InstallationQuota `json:"quota,omitempty"`
 	Features map[string]bool    `json:"-"`
 	// FeaturesUnknown is true when the help that lists the CLI's flags could not be read within its check's limit, so

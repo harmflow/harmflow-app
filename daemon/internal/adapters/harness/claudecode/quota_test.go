@@ -68,10 +68,10 @@ func TestReadQuota(t *testing.T) {
 	}
 }
 
-// harmflow-app#1254: under a long-lived token the usage report holds no plan window, so with the saved token signing the
-// installation in, the report is read without it, on the CLI's own sign-in. With no such sign-in, the error says that
-// the token cannot read the quota, not that the report is of an unknown shape; a custom entry with its own token, and a
-// read that runs out of time, are left as they were.
+// harmflow-app#1254: under a long-lived token the usage report holds no plan window, so with the saved token signing
+// the installation in, the report is read without it, on the CLI's own sign-in. With no such sign-in, the error says
+// that the token cannot read the quota; a report of an unknown shape is still one, and a custom entry with its own
+// token, and a read that runs out of time, are left as they were.
 func TestReadQuotaWithSavedToken(t *testing.T) {
 	// The stand-in prints no plan window while the token is in its environment, as Claude Code 2.1.341 does, and the
 	// report of its own sign-in otherwise.
@@ -87,14 +87,14 @@ func TestReadQuotaWithSavedToken(t *testing.T) {
 	if err != nil || len(q.Windows) != 2 || q.Windows[0].UsedPercent != 100 {
 		t.Errorf("ReadQuota with a token saved and a CLI signed in = %+v, %v; want both plan windows", q, err)
 	}
-	for _, c := range []struct{ name, script string }{
-		{"a CLI with no sign-in of its own", signedOut},
-		{"a CLI whose own report names no plan window", unknownOwn},
+	for _, c := range []struct{ name, script, key string }{
+		{"a CLI with no sign-in of its own", signedOut, "quota_token_unreadable"},
+		{"a CLI whose own report names no plan window", unknownOwn, "quota_report_unrecognized"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := a.ReadQuota(t.Context(), quotaStandIn(t, c.script))
-			if got := domain.TextOf(err); err == nil || got.Key != "quota_token_unreadable" {
-				t.Errorf("ReadQuota = %v (%s), want quota_token_unreadable", err, got.Key)
+			if got := domain.TextOf(err); err == nil || got.Key != c.key {
+				t.Errorf("ReadQuota = %v (%s), want %s", err, got.Key, c.key)
 			}
 		})
 	}
@@ -118,6 +118,7 @@ func TestReadQuotaWithSavedToken(t *testing.T) {
 	})
 
 	t.Run("no token saved", func(t *testing.T) {
+		t.Setenv(tokenVariable, "") // the daemon's own environment carries none either
 		plain := &Adapter{Home: tempDir(t)}
 		_, err := plain.ReadQuota(t.Context(), quotaStandIn(t, signedOut))
 		if got := domain.TextOf(err); err == nil || got.Key != "command_failed" {

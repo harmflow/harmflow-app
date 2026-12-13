@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -710,9 +711,62 @@ func TestQuotaReadOnASchedule(t *testing.T) {
 	})
 	e.clock.Advance(5 * time.Minute)
 	e.app.readQuotas(t.Context())
+	if n := e.claude.reads(); n != 6 {
+		t.Errorf("%d quota reads once the interval passed again, want 6: both installations read, and both fail", n)
+	}
 	e.clock.Advance(4 * time.Minute) // the failed read stands for the check interval
 	e.app.readQuotas(t.Context())
 	if n := e.claude.reads(); n != 6 {
-		t.Errorf("%d quota reads after a failed scheduled read, want 6: the failed read waits before the next", n)
+		t.Errorf("%d quota reads while the failed scheduled read stands, want 6: it waits before the next", n)
+	}
+}
+
+// A read takes seconds, and the reading stands from when it began: the loop's tick one interval after a read reads
+// again, not one tick later, and an attempt in between finds the reading still standing and reads nothing.
+func TestScheduledReadStandsFromItsStart(t *testing.T) {
+	e := newEnv(t)
+	e.app.RefreshHarnesses(t.Context())
+	e.create("t", "")
+	e.claude.setQuota(func() (domain.Quota, error) {
+		e.clock.Advance(4 * time.Second) // as long as `claude -p "/usage"` takes
+		return domain.Quota{}, nil
+	})
+	e.app.readQuotas(t.Context())
+	e.clock.Advance(5*time.Minute - 4*time.Second - time.Second) // a second before the interval since the read began
+	r, _ := e.app.RunTask("t")
+	e.wait(r.ExecutionID, domain.StatusCompleted)
+	if n := e.claude.reads(); n != 1 {
+		t.Errorf("%d quota reads for an attempt inside the interval, want 1: it checks the scheduled reading", n)
+	}
+	e.clock.Advance(time.Second) // the interval since the read began
+	e.app.readQuotas(t.Context())
+	if n := e.claude.reads(); n != 2 {
+		t.Errorf("%d quota reads at the tick one interval after the read began, want 2: the reading no longer stands", n)
+	}
+}
+
+// The loop reads on its tick with no task running, and ends when the daemon's context does.
+func TestQuotaLoopReadsOnItsTickAndStops(t *testing.T) {
+	e := newEnv(t)
+	e.app.RefreshHarnesses(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	e.app.wg.Add(1)
+	go func() {
+		e.app.quotaLoop(ctx, 10*time.Millisecond)
+		close(done)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for e.claude.reads() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := e.claude.reads(); n == 0 {
+		t.Errorf("no quota read 10 s after the loop started with a 10 ms tick, want one")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("quotaLoop still runs 10 s after its context ended")
 	}
 }
