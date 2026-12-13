@@ -43,8 +43,9 @@ func usageResets(segments string) string {
 //
 // The report holds no plan window under a long-lived token (harmflow-app#1254), so where the saved token signs the
 // installation in, the report is read without it, on the CLI's own sign-in: whether that sign-in is the token's account
-// is not checked. When that read gives no plan window either, the CLI has no sign-in of its own that reads the quota,
-// and the error says the token cannot read it; a read that runs out of time is still a command that failed.
+// is not checked. When that read fails, the CLI has no sign-in of its own that reads the quota, and the error says the
+// token cannot read it; a read that runs out of time is still a command that failed, and a report the read gives but
+// names no plan window in is still one the adapter does not understand.
 func (a *Adapter) ReadQuota(ctx context.Context, info ports.HarnessInfo) (domain.Quota, error) {
 	timeout := a.quotaTimeout
 	if timeout == 0 {
@@ -62,13 +63,13 @@ func (a *Adapter) ReadQuota(ctx context.Context, info ports.HarnessInfo) (domain
 		return domain.Quota{}, domain.TextErr("command_failed", "{{command}} failed: {{detail}}",
 			"command", `claude -p "/usage"`, "detail", err.Error())
 	}
-	q := parseUsageReport(out)
-	switch {
-	case byToken && (err != nil || len(q.Windows) == 0):
+	if err != nil {
 		return domain.Quota{}, domain.TextErr("quota_token_unreadable",
 			"{{harness}}'s plan quota cannot be read with a long-lived token, and the CLI has no sign-in of its own that reads it",
 			"harness", Name)
-	case len(q.Windows) == 0:
+	}
+	q := parseUsageReport(out)
+	if len(q.Windows) == 0 {
 		return domain.Quota{}, domain.TextErr("quota_report_unrecognized",
 			"{{harness}}'s usage report names no plan window HarmFlow can read", "harness", Name)
 	}

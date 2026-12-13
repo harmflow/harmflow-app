@@ -61,9 +61,9 @@ const maxSystemPromptLength = 20000
 // QuotaShare is the share of each of a harness's quota windows HarmFlow may spend, in percent: above 0 and at most
 // 100. An attempt does not start while a window is used at or above it; a running attempt is never ended by it.
 // CheckIntervalMinutes is how often the daemon reads the harness's quota, whether or not a task runs, and an attempt
-// checks the latest reading; a whole number from 1 to 60 minutes; nil leaves the default of five. It is a pointer, so that a 0 sent is refused and not
-// read as left out, and a number, so that a fraction decodes and is refused with its own message, not as a body that
-// is no JSON.
+// checks the latest reading; a whole number from 1 to 60 minutes; nil leaves the default of five. It is a pointer,
+// so that a 0 sent is refused and not read as left out, and a number, so that a fraction decodes and is refused with
+// its own message, not as a body that is no JSON.
 type QuotaShare struct {
 	MaxPercent           float64  `json:"maxPercent"`
 	CheckIntervalMinutes *float64 `json:"checkIntervalMinutes,omitempty"`

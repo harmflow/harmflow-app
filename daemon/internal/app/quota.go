@@ -70,9 +70,12 @@ func (a *App) quota(ctx context.Context, ad ports.HarnessAdapter, info ports.Har
 	case !failing && kept && a.now().Sub(last.at) < interval:
 		return last.quota, true, nil
 	}
+	// A read stands from when it began, not from when it returned: a read takes seconds, and a reading stamped at its
+	// end would still stand at the loop's tick one interval later, which would read it a tick late (harmflow-app#1254).
+	began := a.now()
 	q, err = reader.ReadQuota(ctx, info)
 	if err != nil {
-		f := quotaFailure{err: err, failures: 1, at: a.now()}
+		f := quotaFailure{err: err, failures: 1, at: began}
 		if failing {
 			f.failures = failed.failures + 1
 		}
@@ -84,17 +87,17 @@ func (a *App) quota(ctx context.Context, ad ports.HarnessAdapter, info ports.Har
 	a.mu.Lock()
 	delete(a.quotaFailures, key)
 	a.mu.Unlock()
-	a.storeQuota(key, q)
+	a.storeQuotaAt(key, q, began)
 	return q, true, nil
 }
 
 // quotaLoop reads the quota of every installation detection found on a schedule, whether or not a task runs
 // (harmflow-app#1254): each QuotaTick, readQuotas reads again each one whose reading, or failed read, no longer stands.
 // So an attempt checks the reading this loop keeps, and reads the quota itself only when none stands yet, as right
-// after the daemon starts.
-func (a *App) quotaLoop(ctx context.Context) {
+// after the daemon starts. A reading stands from when its read began, so a tick one interval later reads it again.
+func (a *App) quotaLoop(ctx context.Context, tick time.Duration) {
 	defer a.wg.Done()
-	t := time.NewTicker(a.d.QuotaTick)
+	t := time.NewTicker(tick)
 	defer t.Stop()
 	for {
 		select {
@@ -161,11 +164,14 @@ func (r quotaReading) installationQuota() *ports.InstallationQuota {
 	return out
 }
 
-// storeQuota keeps an installation's quota reading, under its quotaKey, read before an attempt or reported by a running
-// one.
-func (a *App) storeQuota(key string, q domain.Quota) {
+// storeQuota keeps an installation's quota reading, under its quotaKey, as a running attempt reported it now.
+func (a *App) storeQuota(key string, q domain.Quota) { a.storeQuotaAt(key, q, a.now()) }
+
+// storeQuotaAt keeps an installation's quota reading, under its quotaKey, taken at at: a read on the schedule or before
+// an attempt, or a running attempt's report.
+func (a *App) storeQuotaAt(key string, q domain.Quota, at time.Time) {
 	a.mu.Lock()
-	a.quotas[key] = quotaReading{quota: q, at: a.now()}
+	a.quotas[key] = quotaReading{quota: q, at: at}
 	a.mu.Unlock()
 }
 

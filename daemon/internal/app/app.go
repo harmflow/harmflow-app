@@ -409,7 +409,7 @@ func (a *App) Start(ctx context.Context) error {
 	go a.schedulerLoop(ctx)
 	go a.watchLoop(ctx)
 	go a.maintenanceLoop(ctx)
-	go a.quotaLoop(ctx)
+	go a.quotaLoop(ctx, a.d.QuotaTick)
 	a.dropWaitingOfDisabled()
 	a.startQueued()
 	a.started.Store(true)
