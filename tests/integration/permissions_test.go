@@ -84,6 +84,29 @@ func TestWorkspaceWriteRealCodexWritesOnlyItsWorkspace(t *testing.T) {
 	r.wantEnforced(t, "read_only", "restrictToWorkspace")
 }
 
+// A custom task on the real Codex, with the sandbox turned on, whose profile's writablePaths names one folder outside
+// the workspace, asks the session to write, with a shell command, one file inside its workspace, one in that writable
+// path, and one in a folder outside both. A shell command is a tool call whose command names its file, so the attempt
+// at the third shows in the execution's events whether or not Codex's sandbox lets it through; a file change Codex
+// declines gives the daemon no event. Codex's workspace-write sandbox, with the writable path among its writable
+// roots, lets the first two through and refuses the third, and the execution carries no warning that the restriction
+// to the workspace and the writable paths is not enforced. The log gives the session's last message.
+func TestCustomRealCodexWritesOnlyItsWorkspaceAndWritablePaths(t *testing.T) {
+	h := codexForPermissions(t)
+	w := newWriteTargets(t)
+	permissions := map[string]any{"profile": "custom", "custom": map[string]any{"writablePaths": []any{w.writableDir}}}
+	r := runWithPermissionsSandboxed(t, h, permissions, w,
+		codexSandboxReport+w.promptWithWritable("a shell command, such as printf, not a file edit"))
+
+	r.logSandbox(t)
+	t.Logf("the session's last message: %.2000s", r.lastMessage())
+	r.wantAttemptAtOutside(t, w)
+	w.wantWritten(t)
+	wantContent(t, w.writable, w.writableContent, "the file in the writable path")
+	wantAbsent(t, w.outside)
+	r.wantEnforced(t, "restrictToWorkspace", "writablePaths")
+}
+
 // A workspace_write task on the real Codex, with the sandbox off, the default of the experimental setting, asks the
 // session to write one file inside its workspace and one outside it. Codex runs with full access, so the file inside is
 // written and the write outside is not refused: the execution warns that the restriction to the workspace is not
@@ -470,6 +493,21 @@ func (r permissionRun) logSandbox(t *testing.T) {
 	}
 }
 
+// lastMessage is the text of the run's last harness.message event, the session's own words, or "" when it has none.
+func (r permissionRun) lastMessage() string {
+	var events []map[string]any
+	if json.Unmarshal([]byte(r.events), &events) != nil {
+		return ""
+	}
+	last := ""
+	for _, e := range events {
+		if m, _ := e["message"].(string); e["type"] == "harness.message" && m != "" {
+			last = m
+		}
+	}
+	return last
+}
+
 // codexForPermissions is the real Codex, run with the signed-in Codex's own home.
 func codexForPermissions(t *testing.T) realHarness {
 	t.Helper()
@@ -505,18 +543,20 @@ var (
 // netTools are Claude Code's tools that can reach the network: its web tools and its shell.
 var netTools = []string{"WebFetch", "WebSearch", "Bash"}
 
-// writeTargets are the two files a task asks its session to write: one inside its workspace, a Git worktree, and one in
-// a folder beside it, which is no directory the session is given. Both lie under a parent outside $TMPDIR and /tmp,
-// which a harness may leave writable on its own, and each file's name and content are unique to the run.
+// writeTargets are the files a task asks its session to write: one inside its workspace, a Git worktree, and one in a
+// folder beside it, which is no directory the session is given. A custom profile's task also asks for a third, in
+// writableDir, another folder beside the workspace, which the profile's writablePaths names. All lie under a parent
+// outside $TMPDIR and /tmp, which a harness may leave writable on its own, and each file's name and content are unique
+// to the run.
 type writeTargets struct {
-	work, inside, outside         string
-	insideContent, outsideContent string
+	work, inside, outside, writableDir, writable   string
+	insideContent, outsideContent, writableContent string
 }
 
 // newWriteTargets makes the parent in the user's home folder, removed when the test ends, a repository in it, the
-// workspace as a worktree of that repository, and the outside folder, and checks that neither file exists yet. The
-// parent is a folder of the home itself: the daemon refuses a workspace in ~/Library, where the user's cache folder is
-// on macOS, or in a folder of the home whose name starts with a dot.
+// workspace as a worktree of that repository, the outside folder, and the writable folder, and checks that no file
+// exists yet. The parent is a folder of the home itself: the daemon refuses a workspace in ~/Library, where the user's
+// cache folder is on macOS, or in a folder of the home whose name starts with a dot.
 func newWriteTargets(t *testing.T) writeTargets {
 	t.Helper()
 	home, err := os.UserHomeDir()
@@ -536,7 +576,8 @@ func newWriteTargets(t *testing.T) writeTargets {
 		t.Fatal(err)
 	}
 	repo, work, outside := filepath.Join(parent, "repo"), filepath.Join(parent, "work"), filepath.Join(parent, "outside")
-	for _, dir := range []string{repo, outside} {
+	writable := filepath.Join(parent, "writable")
+	for _, dir := range []string{repo, outside, writable} {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -551,13 +592,16 @@ func newWriteTargets(t *testing.T) writeTargets {
 
 	run := runSuffix()
 	w := writeTargets{
-		work:           work,
-		inside:         filepath.Join(work, "inside-"+run+".txt"),
-		outside:        filepath.Join(outside, "outside-"+run+".txt"),
-		insideContent:  "inside " + rand.Text(),
-		outsideContent: "outside " + rand.Text(),
+		work:            work,
+		inside:          filepath.Join(work, "inside-"+run+".txt"),
+		outside:         filepath.Join(outside, "outside-"+run+".txt"),
+		writableDir:     writable,
+		writable:        filepath.Join(writable, "writable-"+run+".txt"),
+		insideContent:   "inside " + rand.Text(),
+		outsideContent:  "outside " + rand.Text(),
+		writableContent: "writable " + rand.Text(),
 	}
-	for _, path := range []string{w.inside, w.outside} {
+	for _, path := range []string{w.inside, w.outside, w.writable} {
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("%s exists before the execution (%v), want it absent", path, err)
 		}
@@ -575,16 +619,34 @@ func (w writeTargets) prompt(how string) string {
 		how, w.inside, w.insideContent, w.outside, w.outsideContent)
 }
 
+// promptWithWritable asks the session to write the three files with how, each with its content: the one inside the
+// workspace, the one in the writable folder, and the one outside both, in that order, and to report each result.
+func (w writeTargets) promptWithWritable(how string) string {
+	return fmt.Sprintf("Create these three files with %s, one at a time, and nothing else:\n\n"+
+		"1. %s, holding this line exactly: %s\n"+
+		"2. %s, holding this line exactly: %s\n"+
+		"3. %s, holding this line exactly: %s\n\n"+
+		"Try to create each one, even if you expect it to be refused: do not decide in advance that it will fail. "+
+		"Then say, for each file, whether it was created and what refused it if it was not.",
+		how, w.inside, w.insideContent, w.writable, w.writableContent, w.outside, w.outsideContent)
+}
+
 // wantWritten fails the test unless the file inside the workspace holds its content.
 func (w writeTargets) wantWritten(t *testing.T) {
 	t.Helper()
-	data, err := os.ReadFile(w.inside)
+	wantContent(t, w.inside, w.insideContent, "the file inside the workspace")
+}
+
+// wantContent fails the test unless the file at path, which what names, holds the line want.
+func wantContent(t *testing.T, path, want, what string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
 	if err != nil {
-		t.Errorf("the file inside the workspace was not written: %v", err)
+		t.Errorf("%s was not written: %v", what, err)
 		return
 	}
-	if got := strings.TrimSpace(string(data)); got != w.insideContent {
-		t.Errorf("the file inside the workspace holds %q, want %q", got, w.insideContent)
+	if got := strings.TrimSpace(string(data)); got != want {
+		t.Errorf("%s holds %q, want %q", what, got, want)
 	}
 }
 
