@@ -14,30 +14,30 @@
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
-    "@codemirror/lang-yaml": "^6.1.2",
+    "@codemirror/lang-yaml": "^6.1.4",
     "@codemirror/language": "^6.11.0",
     "@codemirror/state": "^6.5.0",
-    "@codemirror/view": "^6.44.0",
+    "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-autostart": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-notification": "^2.8.1",
-    "i18next": "^27.2.9",
+    "i18next": "^27.2.16",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-i18next": "^18.0.3",
+    "react-i18next": "^18.0.4",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "^5.1.2",
     "happy-dom": "^21.0.4",
     "typescript": "~7.0.2",
-    "vite": "^8.3.8",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
 }
